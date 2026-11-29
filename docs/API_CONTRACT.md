@@ -30,5 +30,5 @@ Tài khoản: user_a (20tr), user_b (15tr), guardian_a.
 
 ## /api/reset-demo (Test & Chấm thi)
 Khôi phục dữ liệu các bảng `blacklist`, `transactions`, `dossiers` về trạng thái seed ban đầu (hỗ trợ cả chế độ Supabase Postgres lẫn in-memory fallback).
-- Request: `POST /api/reset-demo` (không cần body).
+- Request: `POST /api/reset-demo` (không cần body; nếu server cấu hình `RESET_SECRET_KEY`, bắt buộc gửi header `x-reset-key: <RESET_SECRET_KEY>`, sai/thiếu trả về `401 Unauthorized`).
 - Response: `{ "ok": true, "mode": "memory" | "supabase", "reset": { "blacklist": 3, "transactions": 2, "dossiers": 0 } }`
