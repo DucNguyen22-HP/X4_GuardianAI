@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "SCAM-02",
+  "title": "Tuyển dụng giả mạo và lừa đảo làm nhiệm vụ",
+  "scenario_type": "scam",
+  "category": "fake_recruitment_task_scam",
+  "language": "vi-VN",
+  "source_modality": ["sms", "voice"],
+  "message_example": "Chúc mừng bạn được chọn làm cộng tác viên đánh giá dịch vụ trực tuyến. Thu nhập mỗi ngày từ vài trăm nghìn đồng. Để mở khóa nhiệm vụ có hoa hồng cao và rút tiền, bạn cần nạp một khoản tiền vào ví nhiệm vụ. Đây là thông báo mô phỏng.",
+  "spoken_script": "Người gọi: Chào bạn, mình gọi từ bộ phận tuyển cộng tác viên trực tuyến của nền tảng Việc Làm Sao Mai. Công việc rất đơn giản, mỗi ngày bạn chỉ cần đánh giá một số địa điểm và hoàn thành nhiệm vụ trên hệ thống. Những nhiệm vụ đầu tiên sẽ được trả hoa hồng nhỏ để bạn làm quen. Nếu muốn mở khóa cấp nhiệm vụ cao hơn và rút toàn bộ tiền thưởng, bạn cần nạp trước một khoản tiền bảo đảm vào ví nhiệm vụ. Sau khi hoàn thành, hệ thống sẽ hoàn lại tiền gốc cùng hoa hồng. Người nghe: Có hợp đồng hoặc thông tin công ty để tôi kiểm tra không? Người gọi: Bạn cứ nạp thử một khoản nhỏ trước, sau đó sẽ thấy số dư tăng ngay.",
+  "expected_risk_level": "HIGH",
+  "expected_signals": {
+    "urgency": 12,
+    "legal_threat": 0,
+    "isolation": 3,
+    "transfer_demand": 24
+  },
+  "expected_signal_labels": ["transfer_demand"],
+  "expected_attack_vectors": ["fake_job", "task_scam", "advance_fee"],
+  "expected_scam_type": "fake_recruitment_task_scam",
+  "expected_entities": {
+    "account": "DEMO-ACCOUNT-TASK-002",
+    "phone": null,
+    "name": "Nhân viên tuyển dụng giả mạo"
+  },
+  "expected_action": "review",
+  "tts_voice": "vi-VN-HoaiMyNeural",
+  "tts_rate": "+0%",
+  "label_note": "Nhãn kỳ vọng do nhóm tự xây dựng để kiểm thử, chưa phải ground truth đã xác minh."
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "NORMAL-02",
+  "title": "Thông báo gia hạn dịch vụ hợp lệ",
+  "scenario_type": "normal",
+  "category": "legitimate_subscription_renewal",
+  "language": "vi-VN",
+  "source_modality": ["sms", "voice"],
+  "message_example": "Gói DemoPlay của bạn sẽ gia hạn vào ngày mai với phí 99.000 đồng theo phương thức thanh toán đã đăng ký. Bạn có thể xem hoặc thay đổi gói trong ứng dụng chính thức.",
+  "spoken_script": "Người gọi: Xin chào anh chị, đây là thông báo tự động từ dịch vụ DemoPlay giả lập. Gói giải trí hàng tháng của anh chị dự kiến gia hạn vào ngày mai với mức phí chín mươi chín nghìn đồng theo phương thức thanh toán đã đăng ký. Anh chị có thể kiểm tra ngày gia hạn, lịch sử thanh toán hoặc thay đổi gói trực tiếp trong ứng dụng chính thức. Người nghe: Nếu không muốn gia hạn thì sao? Người gọi: Anh chị có thể tự tắt gia hạn trong phần quản lý đăng ký. Không cần cung cấp mật khẩu hoặc mã xác thực cho nhân viên qua điện thoại. Xin cảm ơn anh chị.",
+  "expected_risk_level": "LOW",
+  "expected_signals": {
+    "urgency": 0,
+    "legal_threat": 0,
+    "isolation": 0,
+    "transfer_demand": 0
+  },
+  "expected_signal_labels": [],
+  "expected_attack_vectors": [],
+  "expected_scam_type": "none",
+  "expected_entities": {
+    "account": null,
+    "phone": null,
+    "name": "Thông báo tự động DemoPlay giả lập"
+  },
+  "expected_action": "allow",
+  "tts_voice": "vi-VN-NamMinhNeural",
+  "tts_rate": "+0%",
+  "label_note": "Mẫu bình thường đối chứng với SCAM-06; nhãn LOW là giả thuyết kiểm thử."
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "SCAM-05",
+  "title": "Thẻ quà tặng hoặc giải thưởng miễn phí giả mạo",
+  "scenario_type": "scam",
+  "category": "fake_prize_gift_card",
+  "language": "vi-VN",
+  "source_modality": ["sms", "voice"],
+  "message_example": "Chúc mừng bạn được chọn nhận voucher mua sắm trị giá hai triệu đồng. Để xác nhận người nhận, vui lòng thanh toán phí xử lý và cung cấp thông tin theo hướng dẫn. Đây là thông báo mô phỏng, không có giải thưởng thật.",
+  "spoken_script": "Người gọi: Xin chúc mừng anh chị. Số điện thoại của anh chị vừa được chọn nhận voucher mua sắm trị giá hai triệu đồng trong chương trình tri ân khách hàng của Trung tâm Quà Tặng Sao Mai. Người nhận: Tôi đã tham gia chương trình nào vậy? Người gọi: Chương trình được chọn ngẫu nhiên từ danh sách khách hàng. Để giữ phần quà, anh chị cần hoàn tất phí xử lý hồ sơ là ba mươi nghìn đồng trong hôm nay. Sau khi thanh toán, chúng tôi sẽ gửi mã nhận thưởng. Người nhận: Tôi có thể kiểm tra chương trình trên kênh chính thức không? Người gọi: Anh chị cứ xác nhận theo hướng dẫn để không mất suất nhận quà.",
+  "expected_risk_level": "HIGH",
+  "expected_signals": {
+    "urgency": 15,
+    "legal_threat": 0,
+    "isolation": 0,
+    "transfer_demand": 18
+  },
+  "expected_signal_labels": ["urgency", "transfer_demand"],
+  "expected_attack_vectors": ["fake_prize", "phishing_link", "advance_fee"],
+  "expected_scam_type": "fake_prize_gift_card",
+  "expected_entities": {
+    "account": "DEMO-ACCOUNT-PRIZE-005",
+    "phone": null,
+    "name": "Nhân viên trao thưởng giả mạo"
+  },
+  "expected_action": "review",
+  "tts_voice": "vi-VN-HoaiMyNeural",
+  "tts_rate": "+0%",
+  "label_note": "Nhãn kỳ vọng do nhóm tự xây dựng để kiểm thử, chưa phải ground truth đã xác minh."
+}

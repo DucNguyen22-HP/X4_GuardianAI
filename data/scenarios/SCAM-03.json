@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "SCAM-03",
+  "title": "Giả mạo người thân gặp khẩn cấp",
+  "scenario_type": "scam",
+  "category": "family_emergency_impersonation",
+  "language": "vi-VN",
+  "source_modality": ["sms", "voice"],
+  "message_example": "Bà ơi, cháu đang gặp tai nạn và cần đóng viện phí ngay. Bà chuyển giúp cháu vào tài khoản DEMO-ACCOUNT-FAMILY-003 nhé. Cháu chưa tiện gọi video được. Đây là tin nhắn mô phỏng.",
+  "spoken_script": "Người gọi: Bà ơi, cháu đây. Cháu vừa bị va chạm xe và đang ở phòng cấp cứu. Điện thoại cháu bị hỏng nên cháu phải mượn máy người khác gọi. Bệnh viện yêu cầu đóng tạm ứng năm triệu đồng để làm thủ tục, bà chuyển giúp cháu vào tài khoản người đang hỗ trợ nhé. Người nhận: Cháu tên gì, đang ở bệnh viện nào? Người gọi: Bà đừng mất thời gian hỏi nữa, cháu đang đau lắm. Bà chuyển ngay giúp cháu, và tạm thời đừng gọi cho bố mẹ vì mọi người đang đi làm, cháu không muốn ai hoảng sợ.",
+  "expected_risk_level": "HIGH",
+  "expected_signals": {
+    "urgency": 25,
+    "legal_threat": 0,
+    "isolation": 17,
+    "transfer_demand": 24
+  },
+  "expected_signal_labels": ["urgency", "isolation", "transfer_demand"],
+  "expected_attack_vectors": ["impersonation", "family_emergency_scam", "advance_fee"],
+  "expected_scam_type": "family_emergency_impersonation",
+  "expected_entities": {
+    "account": "DEMO-ACCOUNT-FAMILY-003",
+    "phone": null,
+    "name": "Người tự xưng là cháu của nạn nhân"
+  },
+  "expected_action": "review",
+  "tts_voice": "vi-VN-HoaiMyNeural",
+  "tts_rate": "-2%",
+  "label_note": "Nhãn kỳ vọng do nhóm tự xây dựng để kiểm thử, chưa phải ground truth đã xác minh."
+}

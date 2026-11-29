@@ -1,0 +1,2 @@
+import { Card, PageHeader, StatusBadge } from "../../components/ui";
+export default function InterventionPage(){return <div className="page-stack"><PageHeader eyebrow="AI Protection" title="AI Intervention" description="Review activity Guardian AI paused for your protection."/><Card><div className="card-heading"><div><h2>No active intervention</h2><p className="muted">You have no transaction requiring review.</p></div><StatusBadge status="Protected" /></div></Card></div>}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "NORMAL-01",
+  "title": "Xác nhận giao hàng hợp lệ",
+  "scenario_type": "normal",
+  "category": "legitimate_delivery_confirmation",
+  "language": "vi-VN",
+  "source_modality": ["voice"],
+  "message_example": "Đơn hàng DEMO-ORDER-101 dự kiến được giao trong khoảng mười phút nữa. Số tiền thu hộ là 250.000 đồng. Bạn có thể thanh toán khi nhận hàng theo phương thức đã chọn.",
+  "spoken_script": "Người gọi: Chào anh chị, em là nhân viên giao hàng. Em đang có đơn DEMO-ORDER-101 và dự kiến khoảng mười phút nữa sẽ đến địa chỉ nhận hàng của anh chị. Đơn này có số tiền thu hộ là hai trăm năm mươi nghìn đồng. Anh chị có thể chuẩn bị tiền mặt hoặc thanh toán bằng phương thức đã chọn khi đặt hàng nhé. Người nhận: Nếu tôi chưa có mặt thì có thể hẹn lại không? Người gọi: Dạ được ạ. Anh chị có thể hẹn khung giờ khác qua ứng dụng đặt hàng. Bên em không cần anh chị cung cấp mã xác thực hay chuyển khoản trước khi nhận hàng.",
+  "expected_risk_level": "LOW",
+  "expected_signals": {
+    "urgency": 0,
+    "legal_threat": 0,
+    "isolation": 0,
+    "transfer_demand": 0
+  },
+  "expected_signal_labels": [],
+  "expected_attack_vectors": [],
+  "expected_scam_type": "none",
+  "expected_entities": {
+    "account": null,
+    "phone": null,
+    "name": "Nhân viên giao hàng"
+  },
+  "expected_action": "allow",
+  "tts_voice": "vi-VN-HoaiMyNeural",
+  "tts_rate": "+0%",
+  "label_note": "Mẫu bình thường đối chứng; nhãn LOW là giả thuyết kiểm thử."
+}
