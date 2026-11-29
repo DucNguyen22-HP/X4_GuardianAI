@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+build/
+
+# Environment variables
+.env*
+!.env.example
+
+# Archives
+*.zip
+
+# Debug & OS
+*.log
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
