@@ -1,15 +1,203 @@
 import { NextResponse } from "next/server";
-import type { AnalyzeResponse } from "@/lib/types";
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { AnalyzeRequest, AnalyzeResponse } from "@/lib/types";
+import { chatJSON, LLMError, transcribe } from "@/lib/llm";
+import { ANALYZE_RESPONSE_SCHEMA, ANALYZE_SYSTEM_PROMPT, SCAM_TYPES } from "@/prompts/analyze";
 
-// MOCK: A thay bằng Whisper + LLM ngày 30/11. Schema giữ nguyên để B không phải sửa.
-export async function POST() {
-  const res: AnalyzeResponse = {
-    transcript: "Tôi là cán bộ công an. Tài khoản của anh liên quan đường dây rửa tiền, phải chuyển tiền vào tài khoản tạm giữ ngay hôm nay và không được nói với ai.",
-    risk_score: 92,
-    signals: { urgency: 22, legal_threat: 24, isolation: 21, transfer_demand: 25 },
-    evidence_quotes: ["liên quan đường dây rửa tiền", "chuyển tiền vào tài khoản tạm giữ ngay hôm nay", "không được nói với ai"],
-    scam_type: "Giả danh công an",
-    mock: true,
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10MB
+const MAX_TRANSCRIPT_CHARS = 5000;
+const SAFE_ID_RE = /^[A-Za-z0-9_-]+$/;
+
+interface RawLLMAnalyzeResult {
+  signals?: {
+    urgency?: unknown;
+    legal_threat?: unknown;
+    isolation?: unknown;
+    transfer_demand?: unknown;
   };
-  return NextResponse.json(res);
+  evidence_quotes?: unknown;
+  scam_type?: unknown;
+}
+
+function clampSignal(val: unknown): number {
+  const n = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(25, Math.round(n)));
+}
+
+function normalizeForMatch(s: string): string {
+  return s.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function filterEvidenceQuotes(quotes: unknown, transcript: string): string[] {
+  if (!Array.isArray(quotes)) return [];
+  const normTranscript = normalizeForMatch(transcript);
+  const kept: string[] = [];
+
+  for (const q of quotes) {
+    if (typeof q !== "string") continue;
+    const trimmed = q.trim();
+    if (!trimmed) continue;
+    if (normTranscript.includes(normalizeForMatch(trimmed))) {
+      kept.push(trimmed);
+      if (kept.length >= 4) break;
+    }
+  }
+  return kept;
+}
+
+function normalizeScamType(raw: unknown, riskScore: number): string {
+  if (typeof raw === "string") {
+    const found = SCAM_TYPES.find((t) => t === raw.trim());
+    if (found) return found;
+  }
+  return riskScore >= 40 ? "Khác" : "Không lừa đảo";
+}
+
+async function readScenarioTranscript(sampleId: string): Promise<string | null> {
+  if (!SAFE_ID_RE.test(sampleId)) return null;
+  const filePath = path.join(process.cwd(), "data", "scenarios", `${sampleId}.json`);
+  try {
+    const raw = await fs.readFile(filePath, "utf8");
+    const json = JSON.parse(raw) as { spoken_script?: string; message_example?: string };
+    const text = (json.spoken_script || json.message_example || "").trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+async function readFallbackResponse(sampleId: string): Promise<AnalyzeResponse | null> {
+  if (!SAFE_ID_RE.test(sampleId)) return null;
+  const filePath = path.join(process.cwd(), "data", "fallback", `${sampleId}.json`);
+  try {
+    const raw = await fs.readFile(filePath, "utf8");
+    const parsed = JSON.parse(raw) as AnalyzeResponse;
+    return { ...parsed, fallback: true };
+  } catch {
+    return null;
+  }
+}
+
+export async function POST(req: Request) {
+  const startedAt = Date.now();
+  let body: AnalyzeRequest;
+
+  try {
+    body = (await req.json()) as AnalyzeRequest;
+  } catch {
+    return NextResponse.json({ error: "Dữ liệu gửi lên không phải JSON hợp lệ." }, { status: 400 });
+  }
+
+  const textInput = typeof body.text === "string" ? body.text.trim() : "";
+  const audioBase64 = typeof body.audio_base64 === "string" ? body.audio_base64.trim() : "";
+  const mime = typeof body.mime === "string" ? body.mime.trim() : "";
+  const sampleId = typeof body.sample_id === "string" ? body.sample_id.trim() : "";
+
+  if (!textInput && !audioBase64 && !sampleId) {
+    return NextResponse.json(
+      { error: "Vui lòng cung cấp nội dung văn bản (text), âm thanh (audio_base64) hoặc sample_id." },
+      { status: 400 }
+    );
+  }
+
+  if (textInput && textInput.length > MAX_TRANSCRIPT_CHARS) {
+    return NextResponse.json(
+      { error: `Nội dung văn bản vượt quá giới hạn ${MAX_TRANSCRIPT_CHARS} ký tự.` },
+      { status: 400 }
+    );
+  }
+
+  let audioBuffer: Buffer | null = null;
+  if (audioBase64) {
+    const cleanBase64 = audioBase64.includes(",") ? audioBase64.split(",").pop() || "" : audioBase64;
+    audioBuffer = Buffer.from(cleanBase64, "base64");
+    if (audioBuffer.length === 0) {
+      return NextResponse.json({ error: "Dữ liệu âm thanh trống hoặc không hợp lệ." }, { status: 400 });
+    }
+    if (audioBuffer.length > MAX_AUDIO_BYTES) {
+      return NextResponse.json(
+        { error: "Tệp âm thanh vượt quá giới hạn tối đa 10MB." },
+        { status: 400 }
+      );
+    }
+  }
+
+  let transcript = textInput;
+  if (!transcript && !audioBuffer && sampleId) {
+    const scenarioText = await readScenarioTranscript(sampleId);
+    if (!scenarioText) {
+      return NextResponse.json({ error: `Không tìm thấy kịch bản mẫu "${sampleId}".` }, { status: 404 });
+    }
+    transcript = scenarioText;
+  }
+
+  try {
+    if (audioBuffer) {
+      transcript = await transcribe(audioBuffer, mime || "audio/mp3");
+    }
+
+    if (transcript.length > MAX_TRANSCRIPT_CHARS) {
+      transcript = transcript.slice(0, MAX_TRANSCRIPT_CHARS);
+    }
+
+    const llmResult = await chatJSON<RawLLMAnalyzeResult>(
+      ANALYZE_SYSTEM_PROMPT,
+      transcript,
+      ANALYZE_RESPONSE_SCHEMA
+    );
+
+    const signals = {
+      urgency: clampSignal(llmResult.signals?.urgency),
+      legal_threat: clampSignal(llmResult.signals?.legal_threat),
+      isolation: clampSignal(llmResult.signals?.isolation),
+      transfer_demand: clampSignal(llmResult.signals?.transfer_demand),
+    };
+    const risk_score = signals.urgency + signals.legal_threat + signals.isolation + signals.transfer_demand;
+    const evidence_quotes = filterEvidenceQuotes(llmResult.evidence_quotes, transcript);
+    const scam_type = normalizeScamType(llmResult.scam_type, risk_score);
+
+    const res: AnalyzeResponse = {
+      transcript,
+      risk_score,
+      signals,
+      evidence_quotes,
+      scam_type,
+    };
+
+    console.info("[/api/analyze]", {
+      len: transcript.length,
+      ms: Date.now() - startedAt,
+      fallback: false,
+    });
+
+    return NextResponse.json(res);
+  } catch (err) {
+    if (err instanceof LLMError && err.code === "UNSUPPORTED_AUDIO") {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });
+    }
+
+    if (sampleId) {
+      const fallbackRes = await readFallbackResponse(sampleId);
+      if (fallbackRes) {
+        console.info("[/api/analyze]", {
+          len: fallbackRes.transcript.length,
+          ms: Date.now() - startedAt,
+          fallback: true,
+        });
+        return NextResponse.json(fallbackRes);
+      }
+    }
+
+    console.error("[/api/analyze] error", {
+      code: err instanceof LLMError ? err.code : "UNKNOWN",
+      ms: Date.now() - startedAt,
+    });
+
+    return NextResponse.json(
+      { error: "Hệ thống phân tích AI tạm thời bận hoặc gặp sự cố kết nối. Vui lòng thử lại sau." },
+      { status: 502 }
+    );
+  }
 }

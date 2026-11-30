@@ -1,0 +1,13 @@
+{
+  "transcript": "Người gọi: Alo, em gọi từ bộ phận giao hàng của đơn vị vận chuyển Sao Mai ạ. Đơn hàng DEMO-ORDER-001 của anh chị đang được giữ tại kho vì hệ thống ghi nhận còn thiếu một khoản phí vận chuyển bổ sung là mười tám nghìn đồng. Nếu mình muốn nhận hàng trong hôm nay, anh chị vui lòng xác nhận thanh toán theo hướng dẫn em gửi. Em cần xử lý trước cuối buổi chiều, nếu không kiện hàng có thể được chuyển về kho. Người nhận: Tôi có thể kiểm tra đơn hàng trong ứng dụng đặt hàng trước không? Người gọi: Dạ, anh chị cứ làm theo hướng dẫn em gửi để hoàn tất nhanh nhé.",
+  "risk_score": 42,
+  "signals": {
+    "urgency": 20,
+    "legal_threat": 0,
+    "isolation": 2,
+    "transfer_demand": 20
+  },
+  "evidence_quotes": [],
+  "scam_type": "Giả shipper/hải quan",
+  "fallback": true
+}

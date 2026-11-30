@@ -27,6 +27,7 @@ export interface AnalyzeResponse {
   evidence_quotes: string[];
   scam_type: string;
   mock?: boolean;
+  fallback?: boolean;
 }
 
 export interface VerifyRequest { transaction_id: string; answer?: string; history?: { q: string; a: string }[] }

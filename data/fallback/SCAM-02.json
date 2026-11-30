@@ -1,0 +1,13 @@
+{
+  "transcript": "Người gọi: Chào bạn, mình gọi từ bộ phận tuyển cộng tác viên trực tuyến của nền tảng Việc Làm Sao Mai. Công việc rất đơn giản, mỗi ngày bạn chỉ cần đánh giá một số địa điểm và hoàn thành nhiệm vụ trên hệ thống. Những nhiệm vụ đầu tiên sẽ được trả hoa hồng nhỏ để bạn làm quen. Nếu muốn mở khóa cấp nhiệm vụ cao hơn và rút toàn bộ tiền thưởng, bạn cần nạp trước một khoản tiền bảo đảm vào ví nhiệm vụ. Sau khi hoàn thành, hệ thống sẽ hoàn lại tiền gốc cùng hoa hồng. Người nghe: Có hợp đồng hoặc thông tin công ty để tôi kiểm tra không? Người gọi: Bạn cứ nạp thử một khoản nhỏ trước, sau đó sẽ thấy số dư tăng ngay.",
+  "risk_score": 39,
+  "signals": {
+    "urgency": 12,
+    "legal_threat": 0,
+    "isolation": 3,
+    "transfer_demand": 24
+  },
+  "evidence_quotes": [],
+  "scam_type": "Đầu tư/việc nhẹ lương cao",
+  "fallback": true
+}

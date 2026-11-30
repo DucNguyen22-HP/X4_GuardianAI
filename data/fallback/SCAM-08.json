@@ -1,0 +1,13 @@
+{
+  "transcript": "Người gọi: Xin chào anh chị, tôi gọi từ bộ phận hỗ trợ của DemoBank, một ngân hàng giả lập dùng cho bài kiểm thử. Chúng tôi đang thực hiện đợt rà soát thông tin định kỳ và tài khoản của anh chị cần xác nhận lại một số dữ liệu. Người nghe: Tôi cần làm gì? Người gọi: Tôi sẽ gửi biểu mẫu cập nhật. Anh chị mở biểu mẫu, nhập số tài khoản, mật khẩu đăng nhập và mã xác thực nếu được yêu cầu để hoàn tất xác minh. Người nghe: Tôi có thể tự vào ứng dụng chính thức để kiểm tra không? Người gọi: Anh chị có thể làm vậy, nhưng biểu mẫu tôi gửi sẽ thuận tiện hơn và giúp chúng tôi ghi nhận nhanh.",
+  "risk_score": 5,
+  "signals": {
+    "urgency": 5,
+    "legal_threat": 0,
+    "isolation": 0,
+    "transfer_demand": 0
+  },
+  "evidence_quotes": [],
+  "scam_type": "Giả ngân hàng/CSKH",
+  "fallback": true
+}

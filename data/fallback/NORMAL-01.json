@@ -1,0 +1,13 @@
+{
+  "transcript": "Người gọi: Chào anh chị, em là nhân viên giao hàng. Em đang có đơn DEMO-ORDER-101 và dự kiến khoảng mười phút nữa sẽ đến địa chỉ nhận hàng của anh chị. Đơn này có số tiền thu hộ là hai trăm năm mươi nghìn đồng. Anh chị có thể chuẩn bị tiền mặt hoặc thanh toán bằng phương thức đã chọn khi đặt hàng nhé. Người nhận: Nếu tôi chưa có mặt thì có thể hẹn lại không? Người gọi: Dạ được ạ. Anh chị có thể hẹn khung giờ khác qua ứng dụng đặt hàng. Bên em không cần anh chị cung cấp mã xác thực hay chuyển khoản trước khi nhận hàng.",
+  "risk_score": 0,
+  "signals": {
+    "urgency": 0,
+    "legal_threat": 0,
+    "isolation": 0,
+    "transfer_demand": 0
+  },
+  "evidence_quotes": [],
+  "scam_type": "Không lừa đảo",
+  "fallback": true
+}

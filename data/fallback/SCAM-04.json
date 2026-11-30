@@ -1,0 +1,13 @@
+{
+  "transcript": "Người gọi: Xin chào, tôi gọi từ bộ phận hỗ trợ tài khoản của dịch vụ Ví Sao Mai, một dịch vụ giả lập. Hệ thống vừa ghi nhận yêu cầu đăng nhập từ thiết bị lạ. Anh chị có phải vừa đăng nhập không? Người nghe: Không, tôi không thực hiện thao tác đó. Người gọi: Vậy tôi sẽ hỗ trợ khóa phiên đăng nhập. Một mã xác thực có thể vừa được gửi đến điện thoại của anh chị. Anh chị đọc mã đó cho tôi để tôi xác nhận quyền sở hữu tài khoản và hủy yêu cầu đăng nhập. Người nghe: Tôi tưởng mã này chỉ dùng cho mình? Người gọi: Tôi đang hỗ trợ anh chị nên cần mã để hoàn tất quy trình.",
+  "risk_score": 12,
+  "signals": {
+    "urgency": 12,
+    "legal_threat": 0,
+    "isolation": 0,
+    "transfer_demand": 0
+  },
+  "evidence_quotes": [],
+  "scam_type": "Giả ngân hàng/CSKH",
+  "fallback": true
+}

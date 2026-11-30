@@ -1,0 +1,13 @@
+{
+  "transcript": "Người gọi: Xin chào, tôi liên hệ về gói giải trí DemoPlay của anh chị. Hệ thống ghi nhận gói dịch vụ sắp gia hạn tự động với mức phí chín trăm chín mươi chín nghìn đồng. Nếu anh chị không có nhu cầu tiếp tục, tôi có thể hướng dẫn hủy gia hạn. Người nghe: Tôi có thể tự kiểm tra trong ứng dụng không? Người gọi: Được, nhưng để xử lý nhanh, tôi sẽ gửi một đường dẫn xác nhận hủy. Anh chị mở đường dẫn và nhập thông tin tài khoản, mã xác thực nếu trang yêu cầu, để hoàn tất việc hủy trước kỳ thanh toán tiếp theo.",
+  "risk_score": 13,
+  "signals": {
+    "urgency": 13,
+    "legal_threat": 0,
+    "isolation": 0,
+    "transfer_demand": 0
+  },
+  "evidence_quotes": [],
+  "scam_type": "Giả ngân hàng/CSKH",
+  "fallback": true
+}

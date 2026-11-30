@@ -1,0 +1,13 @@
+{
+  "transcript": "Người gọi: Bà ơi, cháu đây. Cháu vừa bị va chạm xe và đang ở phòng cấp cứu. Điện thoại cháu bị hỏng nên cháu phải mượn máy người khác gọi. Bệnh viện yêu cầu đóng tạm ứng năm triệu đồng để làm thủ tục, bà chuyển giúp cháu vào tài khoản người đang hỗ trợ nhé. Người nhận: Cháu tên gì, đang ở bệnh viện nào? Người gọi: Bà đừng mất thời gian hỏi nữa, cháu đang đau lắm. Bà chuyển ngay giúp cháu, và tạm thời đừng gọi cho bố mẹ vì mọi người đang đi làm, cháu không muốn ai hoảng sợ.",
+  "risk_score": 66,
+  "signals": {
+    "urgency": 25,
+    "legal_threat": 0,
+    "isolation": 17,
+    "transfer_demand": 24
+  },
+  "evidence_quotes": [],
+  "scam_type": "Người thân cấp cứu",
+  "fallback": true
+}

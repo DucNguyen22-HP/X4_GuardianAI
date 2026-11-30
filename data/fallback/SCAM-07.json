@@ -1,0 +1,13 @@
+{
+  "transcript": "Người gọi: Chào anh chị, tôi gọi từ bộ phận đối soát của cửa hàng trực tuyến Sao Mai. Hệ thống đang ghi nhận đơn hàng gần đây của anh chị bị thanh toán thừa năm trăm nghìn đồng. Bên tôi có thể hoàn lại khoản chênh lệch ngay trong ngày. Người nghe: Tôi cần cung cấp thông tin gì? Người gọi: Anh chị mở biểu mẫu hoàn tiền tôi gửi, nhập thông tin tài khoản nhận tiền và mã xác thực được gửi đến điện thoại để xác nhận chủ tài khoản. Người nghe: Tôi có thể liên hệ cửa hàng qua ứng dụng đã mua hàng không? Người gọi: Được, nhưng biểu mẫu này sẽ giúp hồ sơ hoàn tiền được xử lý nhanh hơn.",
+  "risk_score": 8,
+  "signals": {
+    "urgency": 8,
+    "legal_threat": 0,
+    "isolation": 0,
+    "transfer_demand": 0
+  },
+  "evidence_quotes": [],
+  "scam_type": "Khác",
+  "fallback": true
+}
