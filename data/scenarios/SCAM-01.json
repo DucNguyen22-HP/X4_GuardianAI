@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "SCAM-01",
+  "title": "Giao hàng giả mạo",
+  "scenario_type": "scam",
+  "category": "fake_delivery_fee",
+  "language": "vi-VN",
+  "source_modality": ["sms", "voice"],
+  "message_example": "Đơn hàng DEMO-ORDER-001 của quý khách đang tạm giữ do chưa hoàn tất phí vận chuyển bổ sung. Vui lòng xác nhận trong hôm nay để tránh hoàn hàng. Đây là thông báo mô phỏng; không có liên kết thật.",
+  "spoken_script": "Người gọi: Alo, em gọi từ bộ phận giao hàng của đơn vị vận chuyển Sao Mai ạ. Đơn hàng DEMO-ORDER-001 của anh chị đang được giữ tại kho vì hệ thống ghi nhận còn thiếu một khoản phí vận chuyển bổ sung là mười tám nghìn đồng. Nếu mình muốn nhận hàng trong hôm nay, anh chị vui lòng xác nhận thanh toán theo hướng dẫn em gửi. Em cần xử lý trước cuối buổi chiều, nếu không kiện hàng có thể được chuyển về kho. Người nhận: Tôi có thể kiểm tra đơn hàng trong ứng dụng đặt hàng trước không? Người gọi: Dạ, anh chị cứ làm theo hướng dẫn em gửi để hoàn tất nhanh nhé.",
+  "expected_risk_level": "HIGH",
+  "expected_signals": {
+    "urgency": 20,
+    "legal_threat": 0,
+    "isolation": 2,
+    "transfer_demand": 20
+  },
+  "expected_signal_labels": ["urgency", "transfer_demand"],
+  "expected_attack_vectors": ["impersonation", "phishing_link", "advance_fee"],
+  "expected_scam_type": "fake_delivery_fee",
+  "expected_entities": {
+    "account": "DEMO-ACCOUNT-DELIVERY-001",
+    "phone": null,
+    "name": "Nhân viên giao hàng giả mạo"
+  },
+  "expected_action": "review",
+  "tts_voice": "vi-VN-NamMinhNeural",
+  "tts_rate": "-3%",
+  "label_note": "Nhãn kỳ vọng do nhóm tự xây dựng để kiểm thử, chưa phải ground truth đã xác minh."
+}
