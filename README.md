@@ -12,8 +12,8 @@ Không có Supabase vẫn chạy được (dữ liệu trong bộ nhớ tạm, m
 
 ## Công nghệ
 - Next.js 14, TypeScript, Supabase (Postgres, Realtime, pgvector).
-- **Tầng AI (STT & phân tích kịch bản)**: mặc định dùng **Gemini** (`gemini-2.5-flash` qua Google Generative Language API cho cả chuyển giọng nói thành văn bản và chấm điểm 4 tín hiệu thao túng tâm lý). Có thể chuyển đổi provider sang **OpenAI** (`gpt-4o-mini` + `whisper-1`) hoặc **Groq** (`llama-3.3-70b-versatile` + `whisper-large-v3`) qua biến môi trường `LLM_PROVIDER`.
-- *Lưu ý*: Bản miễn phí của Gemini API có giới hạn tốc độ (rate limit theo phút/ngày); khi chạy đánh giá hàng loạt cần giãn cách giữa các request.
+- **Tầng AI (STT & phân tích kịch bản)**: mặc định dùng **Gemini** (`gemini-2.5-flash` qua Google Generative Language API cho cả chuyển giọng nói thành văn bản và chấm điểm 4 tín hiệu thao túng tâm lý). Có thể chuyển đổi provider qua biến môi trường `LLM_PROVIDER`: **OpenRouter** (`baidu/ernie-5.5-flash-preview:free` mặc định cho dev, hoặc `google/gemini-2.5-flash` khi có credit; STT dùng `input_audio` nếu model hỗ trợ), **OpenAI** (`gpt-4o-mini` + `whisper-1`) hoặc **Groq** (`llama-3.3-70b-versatile` + `whisper-large-v3`).
+- *Lưu ý*: Bản miễn phí của Gemini API và các model `:free` trên OpenRouter có giới hạn tốc độ (rate limit) và nhà cung cấp model miễn phí có thể lưu prompt/dữ liệu để cải thiện dịch vụ — không gửi thông tin cá nhân thật khi chạy bản `:free`, và cần giãn cách giữa các request khi đánh giá hàng loạt.
 
 ## Tài sản có sẵn / thư viện / công cụ AI (khai báo)
 - Thư viện OSS: next, react, @supabase/supabase-js

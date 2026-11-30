@@ -47,5 +47,5 @@ Khôi phục dữ liệu các bảng `blacklist`, `transactions`, `dossiers` v�
 - Response: `{ "ok": true, "mode": "memory" | "supabase", "reset": { "blacklist": 3, "transactions": 2, "dossiers": 0 } }`
 
 ## /api/health
-- Request: `GET /api/health`
-- Response: `{ "ok": true, "provider": "gemini" | "openai" | "groq", "model": "...", "llm_configured": boolean, "supabase": boolean }`
+- Request: `GET /api/health` (tùy chọn `?deep=1` để gọi thử LLM)
+- Response: `{ "ok": true, "provider": "gemini" | "openai" | "groq" | "openrouter", "model": "...", "llm_configured": boolean, "supabase": boolean, "supabase_ok": boolean, "supabase_fallback_active": boolean, "llm_ok"?: boolean }`

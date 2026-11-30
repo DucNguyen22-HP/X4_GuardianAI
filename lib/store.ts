@@ -36,8 +36,22 @@ function createInitialMem() {
 }
 
 // Dữ liệu tổng hợp (không phải STK thật)
-const g = globalThis as typeof globalThis & { __mem?: ReturnType<typeof createInitialMem> };
+const g = globalThis as typeof globalThis & {
+  __mem?: ReturnType<typeof createInitialMem>;
+  __supabaseFallbackActive?: boolean;
+};
 g.__mem ??= createInitialMem();
+g.__supabaseFallbackActive ??= false;
+
+export function isSupabaseFallbackActive(): boolean {
+  return Boolean(g.__supabaseFallbackActive);
+}
+
+function markSupabaseFallback(fnName: string, err: unknown) {
+  g.__supabaseFallbackActive = true;
+  const msg = err instanceof Error ? err.message : typeof err === "object" && err !== null && "message" in err ? String((err as { message: unknown }).message) : String(err);
+  console.error(`[store.${fnName}] Supabase error, fallback to memory: ${msg}`);
+}
 
 export async function getWallet(user_id: string) {
   if (sb) {
@@ -49,7 +63,7 @@ export async function getWallet(user_id: string) {
       return { balance: Number(w.balance), known: (t ?? []).map((x: { recipient_account: string }) => x.recipient_account) };
     }
     if (wErr || tErr) {
-      console.error("[store.getWallet] Supabase error, fallback to memory:", wErr ?? tErr);
+      markSupabaseFallback("getWallet", wErr ?? tErr);
     }
   }
   return g.__mem!.wallets[user_id] ?? { balance: 10_000_000, known: [] };
@@ -64,7 +78,7 @@ export async function findBlacklist(account?: string, phone?: string) {
       const { data, error } = await sb.from("blacklist").select("source,scam_type").eq("account", account).limit(1).maybeSingle();
       if (error) {
         hasError = true;
-        console.error("[store.findBlacklist] Supabase account error:", error);
+        markSupabaseFallback("findBlacklist", error);
       } else if (data) {
         acc = data;
       }
@@ -73,7 +87,7 @@ export async function findBlacklist(account?: string, phone?: string) {
       const { data, error } = await sb.from("blacklist").select("source").eq("phone", phone).limit(1).maybeSingle();
       if (error) {
         hasError = true;
-        console.error("[store.findBlacklist] Supabase phone error:", error);
+        markSupabaseFallback("findBlacklist", error);
       } else if (data) {
         ph = data;
       }
@@ -90,7 +104,7 @@ export async function addBlacklist(e: BL) {
   if (sb) {
     const { error } = await sb.from("blacklist").insert(e);
     if (!error) return;
-    console.error("[store.addBlacklist] Supabase error, fallback to memory:", error);
+    markSupabaseFallback("addBlacklist", error);
   }
   g.__mem!.blacklist.push(e);
 }
