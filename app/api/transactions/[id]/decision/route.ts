@@ -7,6 +7,8 @@ import type {
   Transaction,
 } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(
   req: Request,
   { params }: { params: { id: string } }

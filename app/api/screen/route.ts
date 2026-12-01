@@ -3,6 +3,8 @@ import type { ScreenRequest } from "@/lib/types";
 import { screen } from "@/lib/rules";
 import { findBlacklist, getWallet } from "@/lib/store";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(req: Request) {
   let body: ScreenRequest;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "JSON không hợp lệ" }, { status: 400 }); }

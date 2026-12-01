@@ -1,0 +1,426 @@
+import { screen } from "@/lib/rules";
+import { findBlacklist, getWallet, sb } from "@/lib/store";
+import type {
+  CreateTransactionRequest,
+  CreateTransactionResponse,
+  Transaction,
+  TxStatus,
+  Verdict,
+  WalletResponse,
+} from "@/lib/types";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export class AppError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+type DbTxRow = {
+  id: string;
+  user_id: string;
+  recipient_account: string;
+  recipient_phone?: string | null;
+  recipient_name?: string | null;
+  amount: number | string;
+  note?: string | null;
+  status: string;
+  verdict?: string | null;
+  reasons?: unknown;
+  risk_score?: number | null;
+  scam_type?: string | null;
+  transcript?: string | null;
+  evidence_quotes?: unknown;
+  qa_history?: unknown;
+  final_risk?: number | null;
+  guardian_id?: string | null;
+  guardian_decision?: string | null;
+  guardian_decided_at?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+};
+
+function toStringArray(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  return val.filter((x): x is string => typeof x === "string");
+}
+
+function toQaHistory(val: unknown): { q: string; a: string | null }[] {
+  if (!Array.isArray(val)) return [];
+  return val
+    .filter((x): x is { q: unknown; a?: unknown } => typeof x === "object" && x !== null && "q" in x)
+    .map((x) => ({
+      q: typeof x.q === "string" ? x.q : String(x.q ?? ""),
+      a: typeof x.a === "string" ? x.a : null,
+    }));
+}
+
+function normalizeStatus(status: string): TxStatus {
+  if (status === "blocked" || status === "completed" || status === "pending") {
+    return status;
+  }
+  return "pending";
+}
+
+function normalizeVerdict(verdict?: string | null, status?: string): Verdict {
+  if (verdict === "allow" || verdict === "block" || verdict === "review") {
+    return verdict;
+  }
+  if (status === "completed") return "allow";
+  if (status === "blocked") return "block";
+  return "review";
+}
+
+export function mapDbTransaction(row: DbTxRow): Transaction {
+  const status = normalizeStatus(row.status);
+  const verdict = normalizeVerdict(row.verdict, status);
+  const evidenceQuotes = toStringArray(row.evidence_quotes);
+
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    recipient_account: row.recipient_account,
+    ...(row.recipient_phone ? { recipient_phone: row.recipient_phone } : {}),
+    ...(row.recipient_name ? { recipient_name: row.recipient_name } : {}),
+    amount: Number(row.amount),
+    ...(row.note ? { note: row.note } : {}),
+    status,
+    verdict,
+    reasons: toStringArray(row.reasons),
+    ...(typeof row.risk_score === "number" ? { risk_score: row.risk_score } : {}),
+    ...(row.scam_type ? { scam_type: row.scam_type } : {}),
+    ...(row.transcript ? { transcript: row.transcript } : {}),
+    ...(evidenceQuotes.length > 0 ? { evidence_quotes: evidenceQuotes } : {}),
+    qa_history: toQaHistory(row.qa_history),
+    ...(typeof row.final_risk === "number" ? { final_risk: row.final_risk } : {}),
+    ...(row.guardian_id ? { guardian_id: row.guardian_id } : {}),
+    ...(row.guardian_decision === "block" || row.guardian_decision === "allow"
+      ? { guardian_decision: row.guardian_decision }
+      : {}),
+    ...(row.guardian_decided_at ? { guardian_decided_at: row.guardian_decided_at } : {}),
+    created_at: row.created_at,
+    updated_at: row.updated_at || row.created_at,
+  };
+}
+
+// In-memory fallback khi không cấu hình Supabase
+const memGlobal = globalThis as typeof globalThis & {
+  __txMem?: Map<string, Transaction>;
+  __walletMem?: Map<string, { display_name: string; balance: number }>;
+};
+memGlobal.__txMem ??= new Map();
+memGlobal.__walletMem ??= new Map([
+  ["user_a", { display_name: "Bác Lan (người dùng cần bảo vệ)", balance: 20_000_000 }],
+  ["user_b", { display_name: "Anh Minh (nạn nhân thứ hai)", balance: 15_000_000 }],
+  ["guardian_a", { display_name: "Chị Hoa (người giám hộ của Bác Lan)", balance: 50_000_000 }],
+]);
+
+export async function applyCompleted(userId: string, amount: number): Promise<number> {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError(400, "Số tiền trừ ví không hợp lệ.");
+  }
+
+  if (sb) {
+    const { data: wallet, error: readErr } = await sb
+      .from("wallets")
+      .select("balance")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (readErr) {
+      throw new AppError(500, `Không thể đọc số dư ví: ${readErr.message}`);
+    }
+    if (!wallet) {
+      throw new AppError(404, "Không tìm thấy ví người dùng.");
+    }
+
+    const currentBalance = Number(wallet.balance);
+    if (amount > currentBalance) {
+      throw new AppError(400, "Số dư không đủ");
+    }
+
+    const nextBalance = currentBalance - amount;
+    const { error: updErr } = await sb
+      .from("wallets")
+      .update({ balance: nextBalance })
+      .eq("user_id", userId);
+
+    if (updErr) {
+      throw new AppError(500, `Không thể cập nhật số dư ví: ${updErr.message}`);
+    }
+    return nextBalance;
+  }
+
+  const w = memGlobal.__walletMem!.get(userId);
+  if (!w) {
+    throw new AppError(404, "Không tìm thấy ví người dùng.");
+  }
+  if (amount > w.balance) {
+    throw new AppError(400, "Số dư không đủ");
+  }
+  w.balance -= amount;
+  return w.balance;
+}
+
+export async function createTransaction(input: CreateTransactionRequest): Promise<CreateTransactionResponse> {
+  const userId = input.user_id.trim();
+  const recipientAccount = input.recipient_account.trim();
+  const recipientPhone = input.recipient_phone?.trim() || undefined;
+  const recipientName = input.recipient_name?.trim() || undefined;
+  const note = input.note?.trim() || undefined;
+
+  if (sb) {
+    // 1. Kiểm tra ví và số dư thật từ Supabase
+    const { data: walletRow, error: walletErr } = await sb
+      .from("wallets")
+      .select("user_id, balance")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (walletErr) {
+      throw new AppError(500, `Không thể kiểm tra ví người dùng: ${walletErr.message}`);
+    }
+    if (!walletRow) {
+      throw new AppError(404, "Không tìm thấy ví người dùng.");
+    }
+
+    const balance = Number(walletRow.balance);
+    if (input.amount > balance) {
+      throw new AppError(400, "Số dư không đủ");
+    }
+
+    // 2. Lấy danh sách STK quen, blacklist và người giám hộ liên kết
+    const [{ data: completedRows, error: txErr }, bl, { data: linkRow }] = await Promise.all([
+      sb
+        .from("transactions")
+        .select("recipient_account")
+        .eq("user_id", userId)
+        .eq("status", "completed"),
+      findBlacklist(recipientAccount, recipientPhone),
+      sb
+        .from("guardian_links")
+        .select("guardian_user")
+        .eq("protected_user", userId)
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    if (txErr) {
+      throw new AppError(500, `Không thể đọc lịch sử giao dịch: ${txErr.message}`);
+    }
+
+    const knownRecipients = (completedRows ?? []).map((r: { recipient_account: string }) => r.recipient_account);
+
+    // 3. Server tự chạy lại logic screen
+    const screenRes = screen(
+      {
+        user_id: userId,
+        recipient_account: recipientAccount,
+        recipient_phone: recipientPhone,
+        recipient_name: recipientName,
+        amount: input.amount,
+        note,
+        hour: input.hour,
+      },
+      {
+        balance,
+        knownRecipients,
+        blacklistAccount: bl.acc,
+        blacklistPhone: bl.ph,
+      }
+    );
+
+    const status: TxStatus =
+      screenRes.verdict === "allow"
+        ? "completed"
+        : screenRes.verdict === "block"
+          ? "blocked"
+          : "pending";
+
+    const now = new Date().toISOString();
+    const guardianId = linkRow?.guardian_user ?? null;
+
+    // 4. Lưu giao dịch vào Supabase
+    const { data: inserted, error: insertErr } = await sb
+      .from("transactions")
+      .insert({
+        user_id: userId,
+        recipient_account: recipientAccount,
+        recipient_phone: recipientPhone ?? null,
+        recipient_name: recipientName ?? null,
+        amount: input.amount,
+        note: note ?? null,
+        status,
+        verdict: screenRes.verdict,
+        reasons: screenRes.reasons,
+        qa_history: [],
+        guardian_id: guardianId,
+        updated_at: now,
+      })
+      .select("*")
+      .single();
+
+    if (insertErr || !inserted) {
+      throw new AppError(500, `Không thể tạo giao dịch: ${insertErr?.message || "Lỗi không xác định"}`);
+    }
+
+    // 5. Nếu verdict = allow -> status completed -> trừ số dư ví
+    if (status === "completed") {
+      await applyCompleted(userId, input.amount);
+    }
+
+    return {
+      transaction: mapDbTransaction(inserted as DbTxRow),
+      screen: screenRes,
+    };
+  }
+
+  // Fallback bộ nhớ tạm khi không có Supabase
+  const walletMem = memGlobal.__walletMem!.get(userId);
+  if (!walletMem) {
+    throw new AppError(404, "Không tìm thấy ví người dùng.");
+  }
+  if (input.amount > walletMem.balance) {
+    throw new AppError(400, "Số dư không đủ");
+  }
+
+  const [walletCtx, bl] = await Promise.all([
+    getWallet(userId),
+    findBlacklist(recipientAccount, recipientPhone),
+  ]);
+
+  const screenRes = screen(
+    {
+      user_id: userId,
+      recipient_account: recipientAccount,
+      recipient_phone: recipientPhone,
+      recipient_name: recipientName,
+      amount: input.amount,
+      note,
+      hour: input.hour,
+    },
+    {
+      balance: walletMem.balance,
+      knownRecipients: walletCtx.known,
+      blacklistAccount: bl.acc,
+      blacklistPhone: bl.ph,
+    }
+  );
+
+  const status: TxStatus =
+    screenRes.verdict === "allow"
+      ? "completed"
+      : screenRes.verdict === "block"
+        ? "blocked"
+        : "pending";
+
+  if (status === "completed") {
+    await applyCompleted(userId, input.amount);
+  }
+
+  const now = new Date().toISOString();
+  const tx: Transaction = {
+    id: crypto.randomUUID(),
+    user_id: userId,
+    recipient_account: recipientAccount,
+    ...(recipientPhone ? { recipient_phone: recipientPhone } : {}),
+    ...(recipientName ? { recipient_name: recipientName } : {}),
+    amount: input.amount,
+    ...(note ? { note } : {}),
+    status,
+    verdict: screenRes.verdict,
+    reasons: screenRes.reasons,
+    qa_history: [],
+    created_at: now,
+    updated_at: now,
+  };
+  memGlobal.__txMem!.set(tx.id, tx);
+
+  return {
+    transaction: tx,
+    screen: screenRes,
+  };
+}
+
+export async function getTransaction(id: string): Promise<Transaction | null> {
+  const cleanId = id.trim();
+  if (!cleanId) return null;
+
+  if (sb) {
+    if (!UUID_RE.test(cleanId)) {
+      return null;
+    }
+
+    const { data, error } = await sb
+      .from("transactions")
+      .select("*")
+      .eq("id", cleanId)
+      .maybeSingle();
+
+    if (error) {
+      throw new AppError(500, `Không thể truy vấn giao dịch: ${error.message}`);
+    }
+    if (!data) return null;
+
+    return mapDbTransaction(data as DbTxRow);
+  }
+
+  return memGlobal.__txMem!.get(cleanId) ?? null;
+}
+
+export async function getWalletView(userId: string): Promise<WalletResponse | null> {
+  const cleanUserId = userId.trim();
+  if (!cleanUserId) return null;
+
+  if (sb) {
+    const [{ data: walletRow, error: walletErr }, { data: txRows, error: txErr }] = await Promise.all([
+      sb
+        .from("wallets")
+        .select("user_id, display_name, balance")
+        .eq("user_id", cleanUserId)
+        .maybeSingle(),
+      sb
+        .from("transactions")
+        .select("*")
+        .eq("user_id", cleanUserId)
+        .order("created_at", { ascending: false })
+        .limit(10),
+    ]);
+
+    if (walletErr) {
+      throw new AppError(500, `Không thể đọc thông tin ví: ${walletErr.message}`);
+    }
+    if (txErr) {
+      throw new AppError(500, `Không thể đọc lịch sử giao dịch ví: ${txErr.message}`);
+    }
+    if (!walletRow) return null;
+
+    return {
+      user_id: walletRow.user_id,
+      display_name: walletRow.display_name || walletRow.user_id,
+      balance: Number(walletRow.balance),
+      recent: (txRows ?? []).map((row) => mapDbTransaction(row as DbTxRow)),
+    };
+  }
+
+  const walletMem = memGlobal.__walletMem!.get(cleanUserId);
+  if (!walletMem) return null;
+
+  const recent = Array.from(memGlobal.__txMem!.values())
+    .filter((t) => t.user_id === cleanUserId)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, 10);
+
+  return {
+    user_id: cleanUserId,
+    display_name: walletMem.display_name,
+    balance: walletMem.balance,
+    recent,
+  };
+}

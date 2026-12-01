@@ -14,13 +14,13 @@ Kiểu TypeScript chuẩn nằm trong [`lib/types.ts`](../lib/types.ts).
 | Method | Endpoint | Trạng thái | Mục đích |
 |---|---|---|---|
 | `POST` | `/api/screen` | **THẬT** | Sàng lọc rủi ro Tầng 1 (blacklist + rule hành vi) |
-| `POST` | `/api/transactions` | **STUB** | Tạo giao dịch mới (server tự chạy lại logic `screen`) |
-| `GET` | `/api/transactions/[id]` | **STUB** | Lấy chi tiết/trạng thái một giao dịch |
+| `POST` | `/api/transactions` | **THẬT** | Tạo giao dịch mới (server tự chạy lại logic `screen`, lưu DB, trừ số dư nếu `allow`) |
+| `GET` | `/api/transactions/[id]` | **THẬT** | Lấy chi tiết/trạng thái một giao dịch từ DB |
 | `POST` | `/api/analyze` | **THẬT** | Phân tích lời nói/văn bản Tầng 2 (Gemini STT + LLM, có `fallback`) |
 | `POST` | `/api/verify` | **STUB** | Hỏi-đáp xác minh 3 vòng với người dùng (khối sau thay bằng LLM) |
 | `GET` | `/api/guardian/pending` | **STUB** | Danh sách giao dịch chờ/đã xử lý cho màn hình Giám hộ |
 | `POST` | `/api/transactions/[id]/decision` | **STUB** | Giám hộ quyết định `block` hoặc `allow` giao dịch |
-| `GET` | `/api/wallet` | **STUB** | Thông tin ví giả lập (số dư + giao dịch gần đây) |
+| `GET` | `/api/wallet` | **THẬT** | Thông tin ví giả lập (số dư + tối đa 10 giao dịch gần nhất) |
 | `GET` | `/api/dossier` | **STUB** | Lấy hồ sơ chứng cứ theo `transaction_id` |
 | `POST` | `/api/dossier` | **STUB** *(đẩy blacklist thật)* | Tạo hồ sơ chứng cứ & đẩy STK vào blacklist cộng đồng |
 | `POST` | `/api/reset-demo` | **THẬT** | Reset dữ liệu demo về seed ban đầu (cần header `x-reset-key`) |
@@ -103,8 +103,8 @@ Sàng lọc rủi ro Tầng 1.
 
 ---
 
-### 5.2. `POST /api/transactions` (**STUB**)
-Tạo giao dịch mới. Ở bản thật, server tự chạy lại `screen` và lưu bảng `transactions`.
+### 5.2. `POST /api/transactions` (**THẬT**)
+Tạo giao dịch mới. Server tự chạy lại `screen`, kiểm tra số dư (`amount > balance` → `400 "Số dư không đủ"`), lưu bảng `transactions` và trừ số dư ví nếu `verdict === "allow"`.
 
 **Request (`CreateTransactionRequest`):**
 ```json
@@ -157,8 +157,8 @@ Tạo giao dịch mới. Ở bản thật, server tự chạy lại `screen` và
 
 ---
 
-### 5.3. `GET /api/transactions/[id]` (**STUB**)
-Lấy chi tiết giao dịch theo `id` (dùng để polling trạng thái sau khi tạo giao dịch).
+### 5.3. `GET /api/transactions/[id]` (**THẬT**)
+Lấy chi tiết giao dịch theo `id` từ DB (trả `404` nếu không tồn tại; dùng để polling trạng thái sau khi tạo giao dịch).
 
 **Request:** `GET /api/transactions/tx-stub-001`
 
@@ -377,8 +377,8 @@ Khi `decision: "allow"`: `transaction.status` là `"completed"` và không có t
 
 ---
 
-### 5.8. `GET /api/wallet` (**STUB**)
-Lấy thông tin ví giả lập và các giao dịch gần đây.
+### 5.8. `GET /api/wallet` (**THẬT**)
+Lấy thông tin ví giả lập và tối đa 10 giao dịch gần nhất từ DB (trả `404` nếu không tìm thấy `user_id`).
 
 **Request:** `GET /api/wallet?user_id=user_a`
 
@@ -446,9 +446,9 @@ Lấy thông tin ví giả lập và các giao dịch gần đây.
 ---
 
 ### 5.10. `POST /api/reset-demo` (**THẬT**)
-Khôi phục các bảng `blacklist`, `transactions`, `dossiers` về seed ban đầu.
+Xóa `dossiers`, `transactions`, `blacklist` có `source != "seed"`; đặt lại số dư `wallets` (`user_a`, `user_b`, `guardian_a`) và seed lại 2 giao dịch `completed` ban đầu (không xóa `blacklist` seed, `wallets`, `guardian_links`).
 - Bắt buộc header `x-reset-key` khớp `RESET_KEY` (hoặc `RESET_SECRET_KEY`). Sai/thiếu trả `401` `{ "error": "unauthorized" }`.
-- **Response (`200`):** `{ "ok": true, "mode": "memory" | "supabase", "reset": { "blacklist": 3, "transactions": 2, "dossiers": 0 } }`.
+- **Response (`200`):** `{ "ok": true, "mode": "memory" | "supabase", "reset": { "dossiers": 0, "transactions_deleted": 2, "transactions": 2, "blacklist_deleted": 0, "wallets": 3 } }`.
 
 ---
 

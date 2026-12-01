@@ -1,11 +1,8 @@
-// STUB: Endpoint giả tạo giao dịch để frontend nối UI trước; khối sau sẽ chạy logic screen & lưu DB thật.
 import { NextResponse } from "next/server";
-import type {
-  CreateTransactionRequest,
-  CreateTransactionResponse,
-  ScreenResponse,
-  Transaction,
-} from "@/lib/types";
+import { AppError, createTransaction } from "@/lib/transactions";
+import type { CreateTransactionRequest } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   let body: Partial<CreateTransactionRequest>;
@@ -26,48 +23,32 @@ export async function POST(req: Request) {
     );
   }
 
-  if (body.hour !== undefined && (typeof body.hour !== "number" || !Number.isFinite(body.hour) || body.hour < 0 || body.hour > 23)) {
+  if (
+    body.hour !== undefined &&
+    (typeof body.hour !== "number" || !Number.isFinite(body.hour) || body.hour < 0 || body.hour > 23)
+  ) {
     return NextResponse.json({ error: "Tham số hour phải nằm trong khoảng 0 đến 23." }, { status: 400 });
   }
 
-  const now = new Date().toISOString();
-  const screen: ScreenResponse = {
-    verdict: "review",
-    reasons: [
-      "Tài khoản nhận chưa từng giao dịch trước đây",
-      "Số tiền chuyển chiếm tỷ lệ cao so với số dư hiện tại",
-    ],
-    rule_hits: ["NEW_RECIPIENT", "HIGH_RATIO"],
-    balance: 20_000_000,
-    ratio: Math.min(1, Number((amount / 20_000_000).toFixed(2))),
-  };
-
-  const transaction: Transaction = {
-    id: "tx-stub-001",
-    user_id: userId,
-    recipient_account: recipientAccount,
-    ...(typeof body.recipient_phone === "string" && body.recipient_phone.trim()
-      ? { recipient_phone: body.recipient_phone.trim() }
-      : {}),
-    ...(typeof body.recipient_name === "string" && body.recipient_name.trim()
-      ? { recipient_name: body.recipient_name.trim() }
-      : { recipient_name: "NGUYEN VAN X" }),
-    amount,
-    ...(typeof body.note === "string" && body.note.trim() ? { note: body.note.trim() } : {}),
-    status: "pending",
-    verdict: screen.verdict,
-    reasons: screen.reasons,
-    qa_history: [],
-    guardian_id: "guardian_a",
-    created_at: now,
-    updated_at: now,
-  };
-
-  const res: CreateTransactionResponse = {
-    transaction,
-    screen,
-    mock: true,
-  };
-
-  return NextResponse.json(res, { status: 201 });
+  try {
+    const result = await createTransaction({
+      user_id: userId,
+      recipient_account: recipientAccount,
+      recipient_phone: typeof body.recipient_phone === "string" ? body.recipient_phone : undefined,
+      recipient_name: typeof body.recipient_name === "string" ? body.recipient_name : undefined,
+      amount,
+      note: typeof body.note === "string" ? body.note : undefined,
+      hour: body.hour,
+    });
+    return NextResponse.json(result, { status: 201 });
+  } catch (err) {
+    if (err instanceof AppError) {
+      return NextResponse.json(
+        { error: err.message, ...(err.code ? { code: err.code } : {}) },
+        { status: err.status }
+      );
+    }
+    const msg = err instanceof Error ? err.message : "Không thể tạo giao dịch.";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
 }

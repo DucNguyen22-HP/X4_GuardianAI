@@ -5,6 +5,9 @@ import type { AnalyzeRequest, AnalyzeResponse } from "@/lib/types";
 import { chatJSON, LLMError, transcribe } from "@/lib/llm";
 import { ANALYZE_RESPONSE_SCHEMA, ANALYZE_SYSTEM_PROMPT, SCAM_TYPES } from "@/prompts/analyze";
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10MB
 const MAX_TRANSCRIPT_CHARS = 5000;
 const SAFE_ID_RE = /^[A-Za-z0-9_-]+$/;

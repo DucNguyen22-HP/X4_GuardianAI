@@ -3,7 +3,14 @@ import { createClient } from "@supabase/supabase-js";
 
 const url = process.env.SUPABASE_URL?.trim();
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-export const sb = url && key ? createClient(url, key, { auth: { persistSession: false } }) : null;
+export const sb = url && key
+  ? createClient(url, key, {
+      auth: { persistSession: false },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+      },
+    })
+  : null;
 
 export type BL = { account?: string | null; phone?: string | null; source: string; scam_type?: string };
 
@@ -16,11 +23,28 @@ const SEED_BLACKLIST: BL[] = [
 const SEED_WALLETS = {
   user_a: { balance: 20_000_000, known: ["0011223344"] },
   user_b: { balance: 15_000_000, known: ["0055667788"] },
+  guardian_a: { balance: 50_000_000, known: [] as string[] },
 };
 
 const SEED_TRANSACTIONS = [
-  { user_id: "user_a", recipient_account: "0011223344", recipient_name: "TRAN THI HOA", amount: 500_000, status: "completed" },
-  { user_id: "user_b", recipient_account: "0055667788", recipient_name: "LE VAN NAM", amount: 300_000, status: "completed" },
+  {
+    user_id: "user_a",
+    recipient_account: "0011223344",
+    recipient_name: "TRAN THI HOA",
+    amount: 500_000,
+    status: "completed",
+    verdict: "allow",
+    reasons: [],
+  },
+  {
+    user_id: "user_b",
+    recipient_account: "0055667788",
+    recipient_name: "LE VAN NAM",
+    amount: 300_000,
+    status: "completed",
+    verdict: "allow",
+    reasons: [],
+  },
 ];
 
 function createInitialMem() {
@@ -111,29 +135,52 @@ export async function addBlacklist(e: BL) {
 
 export async function resetDemo() {
   if (sb) {
-    // Xóa dossiers trước vì có khóa ngoại tham chiếu transactions(id)
-    const { error: dosErr } = await sb.from("dossiers").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    // 1. Xóa dossiers trước vì có khóa ngoại tham chiếu transactions(id)
+    const { count: dosDeleted, error: dosErr } = await sb
+      .from("dossiers")
+      .delete({ count: "exact" })
+      .neq("id", "00000000-0000-0000-0000-000000000000");
     if (dosErr) throw new Error(`Lỗi xóa dossiers: ${dosErr.message}`);
 
-    const { error: txDelErr } = await sb.from("transactions").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    // 2. Xóa transactions (tham chiếu wallets(user_id))
+    const { count: txDeleted, error: txDelErr } = await sb
+      .from("transactions")
+      .delete({ count: "exact" })
+      .neq("id", "00000000-0000-0000-0000-000000000000");
     if (txDelErr) throw new Error(`Lỗi xóa transactions: ${txDelErr.message}`);
 
-    const { error: blDelErr } = await sb.from("blacklist").delete().gt("id", 0);
-    if (blDelErr) throw new Error(`Lỗi xóa blacklist: ${blDelErr.message}`);
+    // 3. Chỉ xóa blacklist có source khác "seed" (KHÔNG xóa blacklist seed, wallets, guardian_links)
+    const { count: blDeleted, error: blDelErr } = await sb
+      .from("blacklist")
+      .delete({ count: "exact" })
+      .neq("source", "seed");
+    if (blDelErr) throw new Error(`Lỗi xóa blacklist cộng đồng: ${blDelErr.message}`);
 
-    const { error: txInsErr } = await sb.from("transactions").insert(SEED_TRANSACTIONS);
+    // 4. Đặt lại số dư ví ban đầu (không xóa wallets)
+    const walletEntries = Object.entries(SEED_WALLETS);
+    for (const [userId, cfg] of walletEntries) {
+      const { error: wErr } = await sb
+        .from("wallets")
+        .update({ balance: cfg.balance })
+        .eq("user_id", userId);
+      if (wErr) throw new Error(`Lỗi đặt lại số dư ví ${userId}: ${wErr.message}`);
+    }
+
+    // 5. Seed lại các giao dịch completed ban đầu cho user_a, user_b
+    const { count: txSeeded, error: txInsErr } = await sb
+      .from("transactions")
+      .insert(SEED_TRANSACTIONS, { count: "exact" });
     if (txInsErr) throw new Error(`Lỗi seed transactions: ${txInsErr.message}`);
-
-    const { error: blInsErr } = await sb.from("blacklist").insert(SEED_BLACKLIST);
-    if (blInsErr) throw new Error(`Lỗi seed blacklist: ${blInsErr.message}`);
 
     return {
       ok: true,
       mode: "supabase" as const,
       reset: {
-        blacklist: SEED_BLACKLIST.length,
-        transactions: SEED_TRANSACTIONS.length,
-        dossiers: 0,
+        dossiers: dosDeleted ?? 0,
+        transactions_deleted: txDeleted ?? 0,
+        transactions: txSeeded ?? SEED_TRANSACTIONS.length,
+        blacklist_deleted: blDeleted ?? 0,
+        wallets: walletEntries.length,
       },
     };
   }
@@ -143,9 +190,11 @@ export async function resetDemo() {
     ok: true,
     mode: "memory" as const,
     reset: {
-      blacklist: g.__mem.blacklist.length,
-      transactions: g.__mem.transactions.length,
       dossiers: g.__mem.dossiers.length,
+      transactions_deleted: 0,
+      transactions: g.__mem.transactions.length,
+      blacklist_deleted: 0,
+      wallets: Object.keys(SEED_WALLETS).length,
     },
   };
 }

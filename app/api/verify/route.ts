@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import type { VerifyRequest, VerifyResponse } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 const QUESTIONS = [
   "Người gọi có yêu cầu bạn giữ bí mật, không nói với người thân không?",
   "Cơ quan công an thật có yêu cầu chuyển tiền vào tài khoản cá nhân không? Bạn đã tự gọi lại số chính thức để kiểm tra chưa?",
