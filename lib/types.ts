@@ -118,6 +118,7 @@ export interface GuardianDecisionRequest {
 export interface GuardianDecisionResponse {
   transaction: Transaction;
   dossier?: DossierResponse;
+  dossier_error?: boolean;
   mock?: boolean;
 }
 

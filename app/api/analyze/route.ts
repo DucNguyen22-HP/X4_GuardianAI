@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { AnalyzeRequest, AnalyzeResponse } from "@/lib/types";
 import { chatJSON, LLMError, transcribe } from "@/lib/llm";
+import { saveTransactionAnalysis } from "@/lib/transactions";
 import { ANALYZE_RESPONSE_SCHEMA, ANALYZE_SYSTEM_PROMPT, SCAM_TYPES } from "@/prompts/analyze";
 
 export const dynamic = "force-dynamic";
@@ -169,6 +170,10 @@ export async function POST(req: Request) {
       scam_type,
     };
 
+    if (typeof body.transaction_id === "string" && body.transaction_id.trim()) {
+      await saveTransactionAnalysis(body.transaction_id, res).catch(() => {});
+    }
+
     console.info("[/api/analyze]", {
       len: transcript.length,
       ms: Date.now() - startedAt,
@@ -184,6 +189,9 @@ export async function POST(req: Request) {
     if (sampleId) {
       const fallbackRes = await readFallbackResponse(sampleId);
       if (fallbackRes) {
+        if (typeof body.transaction_id === "string" && body.transaction_id.trim()) {
+          await saveTransactionAnalysis(body.transaction_id, fallbackRes).catch(() => {});
+        }
         console.info("[/api/analyze]", {
           len: fallbackRes.transcript.length,
           ms: Date.now() - startedAt,

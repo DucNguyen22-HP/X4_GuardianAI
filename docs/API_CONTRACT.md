@@ -21,8 +21,8 @@ Kiểu TypeScript chuẩn nằm trong [`lib/types.ts`](../lib/types.ts).
 | `GET` | `/api/guardian/pending` | **THẬT** | Danh sách giao dịch chờ/đã xử lý cho màn hình Giám hộ (kèm `user_display_name?`) |
 | `POST` | `/api/transactions/[id]/decision` | **THẬT** | Giám hộ quyết định `block` hoặc `allow` giao dịch (trừ số dư khi `allow`) |
 | `GET` | `/api/wallet` | **THẬT** | Thông tin ví giả lập (số dư + tối đa 10 giao dịch gần nhất) |
-| `GET` | `/api/dossier` | **STUB** | Lấy hồ sơ chứng cứ theo `transaction_id` |
-| `POST` | `/api/dossier` | **STUB** *(đẩy blacklist thật)* | Tạo hồ sơ chứng cứ & đẩy STK vào blacklist cộng đồng |
+| `GET` | `/api/dossier` | **THẬT** | Lấy hồ sơ chứng cứ đã lưu theo `transaction_id` (`404` nếu chưa có) |
+| `POST` | `/api/dossier` | **THẬT** | Tạo hồ sơ chứng cứ (idempotent, chỉ cho giao dịch `blocked`) & đẩy STK/SĐT vào blacklist cộng đồng |
 | `POST` | `/api/reset-demo` | **THẬT** | Reset dữ liệu demo về seed ban đầu (cần header `x-reset-key`) |
 | `GET` | `/api/health` | **THẬT** | Kiểm tra trạng thái LLM & Supabase (hỗ trợ `?deep=1`) |
 
@@ -315,7 +315,7 @@ Lấy danh sách giao dịch của các người dùng được liên kết tron
 ---
 
 ### 5.7. `POST /api/transactions/[id]/decision` (**THẬT**)
-Giám hộ ra quyết định chặn (`block`) hoặc cho phép (`allow`) giao dịch đang `pending`. Cập nhật có điều kiện `WHERE id = ? AND status = 'pending'` để chống bấm đồng thời (`409` nếu đã xử lý hoặc không đủ số dư khi `allow`; `403` nếu `guardian_id` không liên kết với `user_id`; `404` nếu không tìm thấy giao dịch). Phần tự động tạo `dossier` + đưa STK vào blacklist khi `block` sẽ được gắn ở Khối 4.
+Giám hộ ra quyết định chặn (`block`) hoặc cho phép (`allow`) giao dịch đang `pending`. Cập nhật có điều kiện `WHERE id = ? AND status = 'pending'` để chống bấm đồng thời (`409` nếu đã xử lý hoặc không đủ số dư khi `allow`; `403` nếu `guardian_id` không liên kết với `user_id`; `404` nếu không tìm thấy giao dịch). Khi `block`, server tự động tạo hồ sơ (`dossier`) và đẩy STK/SĐT vào blacklist cộng đồng (nếu tạo hồ sơ lỗi, quyết định vẫn được ghi nhận và trả `dossier_error: true` để có thể tạo lại qua `POST /api/dossier`).
 
 **Request (`GuardianDecisionRequest`):**
 ```json
@@ -411,16 +411,27 @@ Lấy thông tin ví giả lập và tối đa 10 giao dịch gần nhất từ 
 
 ---
 
-### 5.9. `GET /api/dossier` (**STUB**) & `POST /api/dossier` (**STUB** *(đẩy blacklist thật)*)
+### 5.9. `GET /api/dossier` (**THẬT**) & `POST /api/dossier` (**THẬT**)
 
 #### `GET /api/dossier?transaction_id=...`
+Trả hồ sơ đã lưu (`400` nếu thiếu `transaction_id`, `404` nếu chưa có hồ sơ).
+
+#### `POST /api/dossier`
+Chỉ chấp nhận `{ "transaction_id": "..." }` (`400` nếu thiếu hoặc sai định dạng, `404` nếu không thấy giao dịch, `409` nếu giao dịch chưa ở trạng thái `"blocked"`). Tạo hồ sơ idempotent (nếu đã có sẽ trả lại bản cũ) và thêm STK/SĐT vào `blacklist` với `source: "community"`.
+
+**Request (`DossierRequest`):**
+```json
+{
+  "transaction_id": "0a85fe07-f987-4db3-aec9-52a3b58047a3"
+}
+```
 **Response (`200`, `DossierResponse`):**
 ```json
 {
-  "id": "dos-stub-001",
-  "transaction_id": "tx-stub-001",
+  "id": "dos-uuid",
+  "transaction_id": "0a85fe07-f987-4db3-aec9-52a3b58047a3",
   "risk_score": 92,
-  "summary": "Hồ sơ chứng cứ lừa đảo giả danh công an — đã đưa STK vào blacklist cộng đồng.",
+  "summary": "Giao dịch chuyển 18.000.000 VND tới tài khoản 1234567890 đã bị Giám hộ chặn...",
   "entities": {
     "account": "1234567890",
     "phone": "0901234567",
@@ -430,19 +441,9 @@ Lấy thông tin ví giả lập và tối đa 10 giao dịch gần nhất từ 
   "scam_type": "Giả danh công an",
   "evidence": ["liên quan đường dây rửa tiền", "không được nói với ai"],
   "blacklisted": true,
-  "created_at": "2026-12-01T10:02:00.000Z",
-  "mock": true
+  "created_at": "2026-12-01T10:02:00.000Z"
 }
 ```
-
-#### `POST /api/dossier`
-**Request (`DossierRequest`):**
-```json
-{
-  "transaction_id": "tx-stub-001"
-}
-```
-**Response (`200`, `DossierResponse`):** Giống cấu trúc `DossierResponse` (hiện tại bản mock tạm thời vẫn nhận thêm `account?` để test miễn dịch cộng đồng).
 
 ---
 

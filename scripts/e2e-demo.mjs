@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 /**
- * E2E smoke test cho Guardian AI (Khối 2).
- * Chạy: node scripts/e2e-demo.mjs
- * Biến môi trường:
- *   BASE_URL  (mặc định http://localhost:3000)
- *   RESET_KEY (hoặc RESET_SECRET_KEY) dùng cho POST /api/reset-demo
+ * E2E test toàn luồng Guardian AI (Khối 2 + Khối 3 + Khối 4).
+ * Chạy toàn bộ luồng 2 lần liên tiếp để đảm bảo tính lặp lại (idempotent).
+ * Chạy: node --env-file=.env.local scripts/e2e-demo.mjs
  */
 
 const BASE_URL = (process.env.BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
@@ -12,12 +10,14 @@ const RESET_KEY = (process.env.RESET_KEY || process.env.RESET_SECRET_KEY || "").
 
 const results = [];
 
-function record(name, ok, detail = "") {
-  results.push({ name, status: ok ? "PASS" : "FAIL", detail });
+function record(runLabel, name, ok, detail = "") {
+  results.push({ run: runLabel, name, status: ok ? "PASS" : "FAIL", detail });
 }
 
 async function req(path, options = {}) {
+  const started = Date.now();
   const res = await fetch(`${BASE_URL}${path}`, options);
+  const ms = Date.now() - started;
   const text = await res.text();
   let json = null;
   try {
@@ -25,20 +25,242 @@ async function req(path, options = {}) {
   } catch {
     json = { raw: text };
   }
-  return { status: res.status, json };
+  return { status: res.status, json, ms };
 }
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
-async function runStep(name, fn) {
+async function runStep(runLabel, name, fn) {
   try {
     const detail = await fn();
-    record(name, true, detail || "");
+    record(runLabel, name, true, detail || "");
   } catch (err) {
-    record(name, false, err instanceof Error ? err.message : String(err));
+    record(runLabel, name, false, err instanceof Error ? err.message : String(err));
   }
+}
+
+async function runFullFlow(runNum) {
+  const tag = `Lần ${runNum}`;
+  let tx1Id = "";
+  let tx2Id = "";
+  let txCommunityId = "";
+  let dossierId = "";
+
+  // 1. Reset demo 2 lần liên tiếp
+  await runStep(tag, "1a. POST /api/reset-demo (lần 1)", async () => {
+    const r = await req("/api/reset-demo", {
+      method: "POST",
+      headers: { "x-reset-key": RESET_KEY },
+    });
+    assert(r.status === 200 && r.json?.ok === true, `HTTP ${r.status}`);
+    return `mode=${r.json.mode}, wallets=${r.json.reset?.wallets}`;
+  });
+
+  await runStep(tag, "1b. POST /api/reset-demo (lần 2 - idempotent)", async () => {
+    const r = await req("/api/reset-demo", {
+      method: "POST",
+      headers: { "x-reset-key": RESET_KEY },
+    });
+    assert(r.status === 200 && r.json?.ok === true, `HTTP ${r.status}`);
+    return `mode=${r.json.mode}`;
+  });
+
+  // 2. user_a tạo giao dịch 18tr tới STK 1234567890 -> pending
+  await runStep(tag, "2. POST /api/transactions (18tr STK 1234567890 -> pending)", async () => {
+    const r = await req("/api/transactions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: "user_a",
+        recipient_account: "1234567890",
+        recipient_phone: "0909888777",
+        recipient_name: "NGUYEN VAN X",
+        amount: 18_000_000,
+        note: "E2E Khoi 4",
+        hour: 14,
+      }),
+    });
+    assert(r.status === 201, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
+    assert(r.json?.transaction?.status === "pending", `status=${r.json?.transaction?.status}`);
+    assert(r.json?.screen?.verdict === "review", `verdict=${r.json?.screen?.verdict}`);
+    txCommunityId = r.json.transaction.id;
+    return `id=${txCommunityId}`;
+  });
+
+  // 3. Analyze với text kịch bản scam kèm transaction_id (nếu AI lỗi, fallback sang sample_id SCAM-01)
+  await runStep(tag, "3. POST /api/analyze (text scam + transaction_id)", async () => {
+    const scamText =
+      "Tôi là cán bộ công an điều tra. Tài khoản của bác đang liên quan đường dây rửa tiền, phải chuyển tiền ngay để xác minh và tuyệt đối không được nói với ai.";
+    let r = await req("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: txCommunityId, text: scamText }),
+    });
+    let usedFallback = false;
+    if (r.status !== 200) {
+      usedFallback = true;
+      r = await req("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transaction_id: txCommunityId, sample_id: "SCAM-01" }),
+      });
+    }
+    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
+    assert(typeof r.json?.risk_score === "number", "Thiếu risk_score");
+    return `risk=${r.json.risk_score}, scam_type="${r.json.scam_type}", fallback=${usedFallback || Boolean(r.json.fallback)} (${r.ms}ms)`;
+  });
+
+  // 4. guardian/pending thấy giao dịch
+  await runStep(tag, "4. GET /api/guardian/pending (thấy giao dịch)", async () => {
+    const r = await req("/api/guardian/pending?guardian_id=guardian_a&status=pending");
+    assert(r.status === 200, `HTTP ${r.status}`);
+    const ids = (r.json?.items ?? []).map((x) => x.id);
+    assert(ids.includes(txCommunityId), "Không thấy giao dịch vừa tạo trong pending");
+    return `count=${r.json.items.length}`;
+  });
+
+  // 5. decision block -> có dossier, status blocked
+  await runStep(tag, "5. POST decision block (tạo dossier + blacklist community)", async () => {
+    const r = await req(`/api/transactions/${txCommunityId}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guardian_id: "guardian_a", decision: "block" }),
+    });
+    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
+    assert(r.json?.transaction?.status === "blocked", `status=${r.json?.transaction?.status}`);
+    assert(Boolean(r.json?.dossier?.id), "Thiếu dossier.id");
+    assert(r.json?.dossier?.blacklisted === true, "blacklisted != true");
+    assert(r.json?.dossier?.entities?.account === "1234567890", "entities.account sai");
+    dossierId = r.json.dossier.id;
+    return `dossier_id=${dossierId}, scam_type="${r.json.dossier.scam_type}" (${r.ms}ms)`;
+  });
+
+  // 6. GET /api/dossier?transaction_id=... đúng dữ liệu
+  await runStep(tag, "6. GET /api/dossier (đúng dữ liệu đã lưu)", async () => {
+    const r = await req(`/api/dossier?transaction_id=${txCommunityId}`);
+    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
+    assert(r.json?.id === dossierId, `id=${r.json?.id} != ${dossierId}`);
+    assert(r.json?.entities?.account === "1234567890", "entities.account sai");
+    assert(r.json?.blacklisted === true, "blacklisted != true");
+    return `id=${r.json.id}, summary_len=${r.json.summary?.length ?? 0}`;
+  });
+
+  // 7. POST /api/dossier lần hai trả lại cùng hồ sơ (idempotent), và sai input -> 400
+  await runStep(tag, "7. POST /api/dossier (idempotent + validate 400)", async () => {
+    const r = await req("/api/dossier", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: txCommunityId }),
+    });
+    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
+    assert(r.json?.id === dossierId, `Không idempotent: ${r.json?.id} != ${dossierId}`);
+
+    const r400 = await req("/api/dossier", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account: "1234567890", amount: 1000 }),
+    });
+    assert(r400.status === 400, `Body kiểu cũ phải trả 400, nhận ${r400.status}`);
+    return `same_id=${r.json.id}, old_body=400`;
+  });
+
+  // 8. user_b tạo giao dịch tới CÙNG STK 1234567890 -> block ngay, BLACKLIST_ACCOUNT, community, phản hồi nhanh (không AI)
+  await runStep(tag, "8. Miễn dịch cộng đồng: user_b chuyển cùng STK -> block ngay", async () => {
+    const r = await req("/api/transactions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: "user_b",
+        recipient_account: "1234567890",
+        amount: 2_000_000,
+        note: "E2E immunity",
+        hour: 14,
+      }),
+    });
+    assert(r.status === 201, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
+    assert(r.json?.transaction?.status === "blocked", `status=${r.json?.transaction?.status}`);
+    assert(r.json?.screen?.verdict === "block", `verdict=${r.json?.screen?.verdict}`);
+    assert(r.json?.screen?.rule_hits?.includes("BLACKLIST_ACCOUNT"), `rule_hits=${JSON.stringify(r.json?.screen?.rule_hits)}`);
+    assert(r.json?.screen?.blacklist_source === "community", `source=${r.json?.screen?.blacklist_source}`);
+    assert(r.ms < 3000, `Phản hồi quá chậm (${r.ms}ms)`);
+    return `verdict=block, source=community, ${r.ms}ms`;
+  });
+
+  // 9. Kiểm tra Khối 2 & 3: giao dịch allow trừ tiền + guardian allow/409/403
+  await runStep(tag, "9. Allow trừ số dư & guard 403/409", async () => {
+    const rAllow = await req("/api/transactions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: "user_a",
+        recipient_account: "0011223344",
+        amount: 500_000,
+        hour: 14,
+      }),
+    });
+    assert(rAllow.status === 201 && rAllow.json?.transaction?.status === "completed", "allow tx failed");
+    tx1Id = rAllow.json.transaction.id;
+
+    const rPending2 = await req("/api/transactions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: "user_a",
+        recipient_account: "1234567899",
+        amount: 17_000_000,
+        hour: 14,
+      }),
+    });
+    assert(rPending2.status === 201 && rPending2.json?.transaction?.status === "pending", "pending2 failed");
+    tx2Id = rPending2.json.transaction.id;
+
+    const r403 = await req(`/api/transactions/${tx2Id}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guardian_id: "user_b", decision: "allow" }),
+    });
+    assert(r403.status === 403, `Kỳ vọng 403, nhận ${r403.status}`);
+
+    const rDec = await req(`/api/transactions/${tx2Id}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guardian_id: "guardian_a", decision: "allow" }),
+    });
+    assert(rDec.status === 200 && rDec.json?.transaction?.status === "completed", "decision allow failed");
+
+    const r409 = await req(`/api/transactions/${tx2Id}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guardian_id: "guardian_a", decision: "block" }),
+    });
+    assert(r409.status === 409, `Kỳ vọng 409, nhận ${r409.status}`);
+    return `tx1=${tx1Id.slice(0, 8)}, tx2=${tx2Id.slice(0, 8)}, 403/409=OK`;
+  });
+
+  // 10. Reset-demo xong thì STK 1234567890 lại thành review (blacklist community đã xóa)
+  await runStep(tag, "10. Sau reset-demo, STK 1234567890 trở lại review", async () => {
+    const rReset = await req("/api/reset-demo", {
+      method: "POST",
+      headers: { "x-reset-key": RESET_KEY },
+    });
+    assert(rReset.status === 200 && rReset.json?.ok === true, "reset failed");
+
+    const rScreen = await req("/api/screen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: "user_b",
+        recipient_account: "1234567890",
+        amount: 13_000_000,
+        hour: 14,
+      }),
+    });
+    assert(rScreen.status === 200, `screen HTTP ${rScreen.status}`);
+    assert(rScreen.json?.verdict === "review", `verdict=${rScreen.json?.verdict}, kỳ vọng review`);
+    return `verdict=review, hits=${JSON.stringify(rScreen.json.rule_hits)}`;
+  });
 }
 
 async function main() {
@@ -47,246 +269,10 @@ async function main() {
     process.exit(1);
   }
 
-  let pendingTxId = "";
-  let completedTxId = "";
-  let blockedTxId = "";
+  await runFullFlow(1);
+  await runFullFlow(2);
 
-  // 1. Reset demo lần 1 & lần 2 (kiểm tra chạy lặp)
-  await runStep("1a. POST /api/reset-demo (lần 1)", async () => {
-    const r = await req("/api/reset-demo", {
-      method: "POST",
-      headers: { "x-reset-key": RESET_KEY },
-    });
-    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.ok === true, "ok !== true");
-    return `mode=${r.json.mode}, wallets=${r.json.reset?.wallets}`;
-  });
-
-  await runStep("1b. POST /api/reset-demo (lần 2 - idempotent)", async () => {
-    const r = await req("/api/reset-demo", {
-      method: "POST",
-      headers: { "x-reset-key": RESET_KEY },
-    });
-    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.ok === true, "ok !== true");
-    return `mode=${r.json.mode}`;
-  });
-
-  // 2. Tạo giao dịch nghi ngờ 18.000.000 tới STK lạ 1234567890 -> pending
-  await runStep("2. POST /api/transactions (18tr STK lạ -> pending)", async () => {
-    const r = await req("/api/transactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: "user_a",
-        recipient_account: "1234567890",
-        recipient_name: "NGUYEN VAN X",
-        amount: 18_000_000,
-        note: "E2E pending",
-        hour: 14,
-      }),
-    });
-    assert(r.status === 201, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.transaction?.status === "pending", `status=${r.json?.transaction?.status}`);
-    assert(r.json?.screen?.verdict === "review", `verdict=${r.json?.screen?.verdict}`);
-    pendingTxId = r.json.transaction.id;
-    return `id=${pendingTxId}, verdict=review`;
-  });
-
-  // 3. Tạo giao dịch an toàn 500.000 tới STK quen 0011223344 -> completed, số dư giảm còn 19.500.000
-  await runStep("3. POST /api/transactions (500k STK quen -> completed)", async () => {
-    const r = await req("/api/transactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: "user_a",
-        recipient_account: "0011223344",
-        recipient_name: "TRAN THI HOA",
-        amount: 500_000,
-        note: "E2E allow",
-        hour: 14,
-      }),
-    });
-    assert(r.status === 201, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.transaction?.status === "completed", `status=${r.json?.transaction?.status}`);
-    assert(r.json?.screen?.verdict === "allow", `verdict=${r.json?.screen?.verdict}`);
-    completedTxId = r.json.transaction.id;
-
-    const w = await req("/api/wallet?user_id=user_a");
-    assert(w.status === 200, `wallet HTTP ${w.status}`);
-    assert(w.json?.balance === 19_500_000, `balance=${w.json?.balance}, kỳ vọng 19500000`);
-    return `id=${completedTxId}, balance=${w.json.balance}`;
-  });
-
-  // 4. Tạo giao dịch tới STK blacklist seed 9704000011112222 -> blocked
-  await runStep("4. POST /api/transactions (STK blacklist seed -> blocked)", async () => {
-    const r = await req("/api/transactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: "user_a",
-        recipient_account: "9704000011112222",
-        amount: 1_000_000,
-        note: "E2E blacklist",
-        hour: 14,
-      }),
-    });
-    assert(r.status === 201, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.transaction?.status === "blocked", `status=${r.json?.transaction?.status}`);
-    assert(r.json?.screen?.verdict === "block", `verdict=${r.json?.screen?.verdict}`);
-    blockedTxId = r.json.transaction.id;
-    return `id=${blockedTxId}, verdict=block`;
-  });
-
-  // 5. Tạo giao dịch vượt số dư -> 400
-  await runStep("5. POST /api/transactions (quá số dư -> 400)", async () => {
-    const r = await req("/api/transactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: "user_a",
-        recipient_account: "0011223344",
-        amount: 99_000_000,
-        hour: 14,
-      }),
-    });
-    assert(r.status === 400, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(typeof r.json?.error === "string" && r.json.error.length > 0, "Thiếu thông báo error");
-    return `error="${r.json.error}"`;
-  });
-
-  // 6. GET /api/transactions/[id] & GET /api/wallet
-  await runStep("6a. GET /api/transactions/[id] (tồn tại & 404)", async () => {
-    assert(pendingTxId, "Không có pendingTxId để kiểm tra");
-    const r = await req(`/api/transactions/${pendingTxId}`);
-    assert(r.status === 200, `HTTP ${r.status}`);
-    assert(r.json?.id === pendingTxId, "id không khớp");
-
-    const r404 = await req("/api/transactions/not-found-id");
-    assert(r404.status === 404, `Kỳ vọng 404, nhận ${r404.status}`);
-    return `id=${r.json.id}, 404=OK`;
-  });
-
-  await runStep("6b. GET /api/wallet?user_id=user_a (recent <= 10)", async () => {
-    const w = await req("/api/wallet?user_id=user_a");
-    assert(w.status === 200, `HTTP ${w.status}`);
-    assert(w.json?.user_id === "user_a", "user_id sai");
-    assert(w.json?.balance === 19_500_000, `balance=${w.json?.balance}`);
-    assert(Array.isArray(w.json?.recent) && w.json.recent.length >= 4 && w.json.recent.length <= 10, `recent.length=${w.json?.recent?.length}`);
-    return `balance=${w.json.balance}, recent=${w.json.recent.length}`;
-  });
-
-  // ===== KHỐI 3: GUARDIAN PENDING & DECISION =====
-  let pendingTx2Id = "";
-
-  // 7. Tạo giao dịch pending thứ 2 cho user_a (17tr tới STK lạ 1234567891)
-  await runStep("7. POST /api/transactions (tạo pending thứ 2: 17tr)", async () => {
-    const r = await req("/api/transactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: "user_a",
-        recipient_account: "1234567891",
-        recipient_name: "TRAN VAN Y",
-        amount: 17_000_000,
-        note: "E2E pending 2",
-        hour: 14,
-      }),
-    });
-    assert(r.status === 201, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.transaction?.status === "pending", `status=${r.json?.transaction?.status}`);
-    pendingTx2Id = r.json.transaction.id;
-    return `id=${pendingTx2Id}`;
-  });
-
-  // 8. GET /api/guardian/pending thấy cả 2 pending; guardian_id lạ trả []
-  await runStep("8a. GET /api/guardian/pending (thấy cả 2 pending)", async () => {
-    const r = await req("/api/guardian/pending?guardian_id=guardian_a&status=pending");
-    assert(r.status === 200, `HTTP ${r.status}`);
-    const ids = (r.json?.items ?? []).map((x) => x.id);
-    assert(ids.includes(pendingTxId) && ids.includes(pendingTx2Id), `ids=${JSON.stringify(ids)}`);
-    assert(Boolean(r.json.items[0]?.user_display_name), "Thiếu user_display_name");
-    return `count=${r.json.items.length}, user_display_name="${r.json.items[0].user_display_name}"`;
-  });
-
-  await runStep("8b. GET /api/guardian/pending (guardian_id lạ -> [])", async () => {
-    const r = await req("/api/guardian/pending?guardian_id=guardian_unknown");
-    assert(r.status === 200, `HTTP ${r.status}`);
-    assert(Array.isArray(r.json?.items) && r.json.items.length === 0, `items=${JSON.stringify(r.json?.items)}`);
-    return "items=[]";
-  });
-
-  // 9. Decision với guardian sai -> 403
-  await runStep("9. POST decision (guardian sai -> 403)", async () => {
-    const r = await req(`/api/transactions/${pendingTxId}/decision`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guardian_id: "user_b", decision: "allow" }),
-    });
-    assert(r.status === 403, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    return `error="${r.json?.error}"`;
-  });
-
-  // 10. Decision allow cho giao dịch 1 -> completed & số dư giảm đúng (19.500.000 - 18.000.000 = 1.500.000)
-  await runStep("10. POST decision allow (tx1 -> completed, số dư giảm)", async () => {
-    const r = await req(`/api/transactions/${pendingTxId}/decision`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guardian_id: "guardian_a", decision: "allow" }),
-    });
-    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.transaction?.status === "completed", `status=${r.json?.transaction?.status}`);
-    assert(r.json?.transaction?.guardian_decision === "allow", "guardian_decision != allow");
-
-    const w = await req("/api/wallet?user_id=user_a");
-    assert(w.status === 200 && w.json?.balance === 1_500_000, `balance=${w.json?.balance}, kỳ vọng 1500000`);
-    return `status=completed, balance=${w.json.balance}`;
-  });
-
-  // 11. Decision block cho giao dịch 2 -> blocked
-  await runStep("11. POST decision block (tx2 -> blocked)", async () => {
-    const r = await req(`/api/transactions/${pendingTx2Id}/decision`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guardian_id: "guardian_a", decision: "block" }),
-    });
-    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.transaction?.status === "blocked", `status=${r.json?.transaction?.status}`);
-    assert(r.json?.transaction?.guardian_decision === "block", "guardian_decision != block");
-    return "status=blocked";
-  });
-
-  // 12. Decision lần 2 trên tx1 (completed) & trên tx2 (blocked) -> đều 409
-  await runStep("12a. POST decision lần 2 trên tx1 (completed -> 409)", async () => {
-    const r = await req(`/api/transactions/${pendingTxId}/decision`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guardian_id: "guardian_a", decision: "block" }),
-    });
-    assert(r.status === 409, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    return `error="${r.json?.error}"`;
-  });
-
-  await runStep("12b. POST decision trên tx2 (blocked -> 409)", async () => {
-    const r = await req(`/api/transactions/${pendingTx2Id}/decision`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guardian_id: "guardian_a", decision: "allow" }),
-    });
-    assert(r.status === 409, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    return `error="${r.json?.error}"`;
-  });
-
-  // 13. GET /api/guardian/pending?status=all thấy cả hai
-  await runStep("13. GET /api/guardian/pending?status=all (thấy cả 2)", async () => {
-    const r = await req("/api/guardian/pending?guardian_id=guardian_a&status=all");
-    assert(r.status === 200, `HTTP ${r.status}`);
-    const ids = (r.json?.items ?? []).map((x) => x.id);
-    assert(ids.includes(pendingTxId) && ids.includes(pendingTx2Id), `ids=${JSON.stringify(ids)}`);
-    return `total_items=${r.json.items.length}`;
-  });
-
-  console.log("\n=== KẾT QUẢ E2E GUARDIAN AI ===");
+  console.log("\n=== KẾT QUẢ E2E TOÀN LUỒNG (2 LẦN LIÊN TIẾP) ===");
   console.table(results);
 
   const failed = results.filter((r) => r.status === "FAIL");

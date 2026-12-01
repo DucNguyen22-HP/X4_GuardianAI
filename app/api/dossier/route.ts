@@ -1,9 +1,10 @@
-// STUB (GET): Endpoint giả lấy hồ sơ chứng cứ theo transaction_id; POST giữ nguyên hành vi hiện có.
 import { NextResponse } from "next/server";
-import type { DossierRequest, DossierResponse } from "@/lib/types";
-import { addBlacklist } from "@/lib/store";
+import { createDossierForTransaction, getDossierByTransactionId } from "@/lib/dossier";
+import { AppError, getTransaction } from "@/lib/transactions";
+import type { DossierRequest } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -13,40 +14,53 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Thiếu tham số transaction_id." }, { status: 400 });
   }
 
-  const res: DossierResponse = {
-    id: "dos-stub-001",
-    transaction_id: transactionId,
-    risk_score: 92,
-    summary: "Hồ sơ chứng cứ lừa đảo giả danh công an — đã đưa STK vào blacklist cộng đồng.",
-    entities: {
-      account: "1234567890",
-      phone: "0901234567",
-      name: "NGUYEN VAN X",
-      amount: 18_000_000,
-    },
-    scam_type: "Giả danh công an",
-    evidence: ["liên quan đường dây rửa tiền", "không được nói với ai"],
-    blacklisted: true,
-    created_at: new Date().toISOString(),
-    mock: true,
-  };
-
-  return NextResponse.json(res);
+  try {
+    const dossier = await getDossierByTransactionId(transactionId);
+    if (!dossier) {
+      return NextResponse.json({ error: "Không tìm thấy hồ sơ cho giao dịch này." }, { status: 404 });
+    }
+    return NextResponse.json(dossier);
+  } catch (err) {
+    if (err instanceof AppError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    const msg = err instanceof Error ? err.message : "Không thể lấy hồ sơ chứng cứ.";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
 }
 
-// MOCK: trả hồ sơ cứng NHƯNG đã đẩy STK vào blacklist thật -> màn "miễn dịch" của B chạy được từ hôm nay.
-// Tạm thời lấy STK từ body.account để B test (A sẽ đọc từ bảng transactions ngày 1/12).
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as DossierRequest & { account?: string; amount?: number };
-  const account = body.account ?? "9704000099990000";
-  await addBlacklist({ account, source: "community", scam_type: "Giả danh công an" });
-  const res: DossierResponse = {
-    entities: { account, name: "NGUYEN VAN X", amount: body.amount ?? 15_000_000 },
-    scam_type: "Giả danh công an",
-    evidence: ["liên quan đường dây rửa tiền", "không được nói với ai"],
-    blacklisted: true,
-    created_at: new Date().toISOString(),
-    mock: true,
-  };
-  return NextResponse.json(res);
+  let body: Partial<DossierRequest> & Record<string, unknown>;
+  try {
+    body = (await req.json()) as Partial<DossierRequest> & Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Dữ liệu gửi lên không phải JSON hợp lệ." }, { status: 400 });
+  }
+
+  const transactionId = typeof body.transaction_id === "string" ? body.transaction_id.trim() : "";
+  if (!transactionId) {
+    return NextResponse.json(
+      { error: "Thiếu transaction_id hợp lệ. Chỉ chấp nhận định dạng { transaction_id }." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const tx = await getTransaction(transactionId);
+    if (!tx) {
+      return NextResponse.json({ error: "Không tìm thấy giao dịch." }, { status: 404 });
+    }
+    if (tx.status !== "blocked") {
+      return NextResponse.json({ error: "Chỉ tạo hồ sơ cho giao dịch đã bị chặn" }, { status: 409 });
+    }
+
+    const dossier = await createDossierForTransaction(tx);
+    return NextResponse.json(dossier);
+  } catch (err) {
+    if (err instanceof AppError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    const msg = err instanceof Error ? err.message : "Không thể tạo hồ sơ chứng cứ.";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
 }

@@ -1,3 +1,4 @@
+import { createDossierForTransaction } from "@/lib/dossier";
 import { screen } from "@/lib/rules";
 import { findBlacklist, getWallet, sb } from "@/lib/store";
 import type {
@@ -605,6 +606,8 @@ export async function decideTransaction(
       throw new AppError(409, "Giao dịch đã được xử lý trước đó.");
     }
 
+    const updatedTx = mapDbTransaction(updatedRow as DbTxRow);
+
     if (decision === "allow") {
       try {
         await applyCompleted(tx.user_id, tx.amount);
@@ -614,13 +617,16 @@ export async function decideTransaction(
         }
         throw err;
       }
-    } else {
-      // TODO(Khoi4): Tự động tạo hồ sơ chứng cứ (dossier) và đưa STK/SĐT vào blacklist cộng đồng.
+      return { transaction: updatedTx };
     }
 
-    return {
-      transaction: mapDbTransaction(updatedRow as DbTxRow),
-    };
+    try {
+      const dossier = await createDossierForTransaction(updatedTx);
+      return { transaction: updatedTx, dossier };
+    } catch (err) {
+      console.error("[decideTransaction] Lỗi tạo hồ sơ tự động:", err);
+      return { transaction: updatedTx, dossier_error: true };
+    }
   }
 
   // Fallback bộ nhớ tạm
@@ -641,8 +647,6 @@ export async function decideTransaction(
       throw new AppError(409, "Số dư không đủ");
     }
     await applyCompleted(txMem.user_id, txMem.amount);
-  } else {
-    // TODO(Khoi4): Tự động tạo hồ sơ chứng cứ (dossier) và đưa STK/SĐT vào blacklist cộng đồng.
   }
 
   const now = new Date().toISOString();
@@ -655,5 +659,58 @@ export async function decideTransaction(
     updated_at: now,
   };
   memGlobal.__txMem!.set(cleanId, updated);
+
+  if (decision === "block") {
+    try {
+      const dossier = await createDossierForTransaction(updated);
+      return { transaction: updated, dossier };
+    } catch (err) {
+      console.error("[decideTransaction] Lỗi tạo hồ sơ tự động:", err);
+      return { transaction: updated, dossier_error: true };
+    }
+  }
   return { transaction: updated };
+}
+
+export async function saveTransactionAnalysis(
+  transactionId: string,
+  analysis: {
+    transcript: string;
+    risk_score: number;
+    scam_type: string;
+    evidence_quotes: string[];
+  }
+): Promise<void> {
+  const cleanId = transactionId.trim();
+  if (!cleanId) return;
+
+  if (sb) {
+    if (!UUID_RE.test(cleanId)) return;
+    const { error } = await sb
+      .from("transactions")
+      .update({
+        transcript: analysis.transcript,
+        risk_score: analysis.risk_score,
+        scam_type: analysis.scam_type,
+        evidence_quotes: analysis.evidence_quotes,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", cleanId);
+    if (error) {
+      console.warn("[saveTransactionAnalysis] Supabase update warning:", error.message);
+    }
+    return;
+  }
+
+  const txMem = memGlobal.__txMem!.get(cleanId);
+  if (txMem) {
+    memGlobal.__txMem!.set(cleanId, {
+      ...txMem,
+      transcript: analysis.transcript,
+      risk_score: analysis.risk_score,
+      scam_type: analysis.scam_type,
+      evidence_quotes: analysis.evidence_quotes,
+      updated_at: new Date().toISOString(),
+    });
+  }
 }
