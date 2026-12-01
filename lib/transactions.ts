@@ -3,6 +3,8 @@ import { findBlacklist, getWallet, sb } from "@/lib/store";
 import type {
   CreateTransactionRequest,
   CreateTransactionResponse,
+  GuardianDecisionResponse,
+  GuardianPendingResponse,
   Transaction,
   TxStatus,
   Verdict,
@@ -423,4 +425,235 @@ export async function getWalletView(userId: string): Promise<WalletResponse | nu
     balance: walletMem.balance,
     recent,
   };
+}
+
+export async function getGuardianPending(
+  guardianId: string,
+  status: "pending" | "all" = "pending"
+): Promise<GuardianPendingResponse> {
+  const cleanGuardianId = guardianId.trim();
+  if (!cleanGuardianId) {
+    return { items: [] };
+  }
+
+  if (sb) {
+    const { data: links, error: linkErr } = await sb
+      .from("guardian_links")
+      .select("protected_user")
+      .eq("guardian_user", cleanGuardianId);
+
+    if (linkErr) {
+      throw new AppError(500, `Không thể đọc danh sách người được bảo vệ: ${linkErr.message}`);
+    }
+
+    const protectedUsers = (links ?? [])
+      .map((r: { protected_user: string }) => r.protected_user)
+      .filter((u): u is string => Boolean(u));
+
+    if (protectedUsers.length === 0) {
+      return { items: [] };
+    }
+
+    const [{ data: walletRows, error: wErr }, txQueryRes] = await Promise.all([
+      sb
+        .from("wallets")
+        .select("user_id, display_name")
+        .in("user_id", protectedUsers),
+      (() => {
+        let q = sb
+          .from("transactions")
+          .select("*")
+          .in("user_id", protectedUsers)
+          .order("created_at", { ascending: false });
+        if (status === "pending") {
+          q = q.eq("status", "pending");
+        }
+        return q;
+      })(),
+    ]);
+
+    if (wErr) {
+      throw new AppError(500, `Không thể đọc thông tin ví người được bảo vệ: ${wErr.message}`);
+    }
+    if (txQueryRes.error) {
+      throw new AppError(500, `Không thể đọc danh sách giao dịch: ${txQueryRes.error.message}`);
+    }
+
+    const displayNameMap = new Map<string, string>();
+    for (const w of walletRows ?? []) {
+      const row = w as { user_id: string; display_name?: string | null };
+      if (row.display_name) {
+        displayNameMap.set(row.user_id, row.display_name);
+      }
+    }
+
+    const items: Transaction[] = (txQueryRes.data ?? []).map((row) => {
+      const tx = mapDbTransaction(row as DbTxRow);
+      const displayName = displayNameMap.get(tx.user_id);
+      return displayName ? { ...tx, user_display_name: displayName } : tx;
+    });
+
+    return { items };
+  }
+
+  // Fallback bộ nhớ tạm
+  const protectedMem = cleanGuardianId === "guardian_a" ? ["user_a"] : [];
+  if (protectedMem.length === 0) return { items: [] };
+
+  const items = Array.from(memGlobal.__txMem!.values())
+    .filter((t) => protectedMem.includes(t.user_id) && (status === "all" || t.status === "pending"))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((t) => {
+      const w = memGlobal.__walletMem!.get(t.user_id);
+      return w?.display_name ? { ...t, user_display_name: w.display_name } : t;
+    });
+
+  return { items };
+}
+
+export async function decideTransaction(
+  id: string,
+  guardianId: string,
+  decision: "block" | "allow"
+): Promise<GuardianDecisionResponse> {
+  const cleanId = id.trim();
+  const cleanGuardianId = guardianId.trim();
+
+  if (!cleanId) {
+    throw new AppError(400, "Thiếu mã giao dịch (id).");
+  }
+
+  if (sb) {
+    if (!UUID_RE.test(cleanId)) {
+      throw new AppError(404, "Không tìm thấy giao dịch.");
+    }
+
+    const { data: txRow, error: txErr } = await sb
+      .from("transactions")
+      .select("*")
+      .eq("id", cleanId)
+      .maybeSingle();
+
+    if (txErr) {
+      throw new AppError(500, `Không thể đọc giao dịch: ${txErr.message}`);
+    }
+    if (!txRow) {
+      throw new AppError(404, "Không tìm thấy giao dịch.");
+    }
+
+    const tx = mapDbTransaction(txRow as DbTxRow);
+
+    // Kiểm tra quyền giám hộ
+    const { data: linkRow, error: linkErr } = await sb
+      .from("guardian_links")
+      .select("guardian_user")
+      .eq("protected_user", tx.user_id)
+      .eq("guardian_user", cleanGuardianId)
+      .maybeSingle();
+
+    if (linkErr) {
+      throw new AppError(500, `Không thể kiểm tra quyền giám hộ: ${linkErr.message}`);
+    }
+    if (!linkRow) {
+      throw new AppError(403, "Bạn không có quyền giám hộ cho giao dịch này.");
+    }
+
+    if (tx.status !== "pending") {
+      throw new AppError(409, "Giao dịch đã được xử lý trước đó.");
+    }
+
+    if (decision === "allow") {
+      const { data: walletRow, error: wErr } = await sb
+        .from("wallets")
+        .select("balance")
+        .eq("user_id", tx.user_id)
+        .maybeSingle();
+
+      if (wErr) {
+        throw new AppError(500, `Không thể kiểm tra số dư ví: ${wErr.message}`);
+      }
+      if (!walletRow) {
+        throw new AppError(404, "Không tìm thấy ví người dùng.");
+      }
+      if (tx.amount > Number(walletRow.balance)) {
+        throw new AppError(409, "Số dư không đủ");
+      }
+    }
+
+    const now = new Date().toISOString();
+    const nextStatus: TxStatus = decision === "block" ? "blocked" : "completed";
+
+    // Cập nhật có điều kiện để chống bấm đồng thời 2 lần
+    const { data: updatedRow, error: updErr } = await sb
+      .from("transactions")
+      .update({
+        status: nextStatus,
+        guardian_id: cleanGuardianId,
+        guardian_decision: decision,
+        guardian_decided_at: now,
+        updated_at: now,
+      })
+      .eq("id", cleanId)
+      .eq("status", "pending")
+      .select("*")
+      .maybeSingle();
+
+    if (updErr) {
+      throw new AppError(500, `Không thể cập nhật quyết định giao dịch: ${updErr.message}`);
+    }
+    if (!updatedRow) {
+      throw new AppError(409, "Giao dịch đã được xử lý trước đó.");
+    }
+
+    if (decision === "allow") {
+      try {
+        await applyCompleted(tx.user_id, tx.amount);
+      } catch (err) {
+        if (err instanceof AppError && err.status === 400) {
+          throw new AppError(409, err.message);
+        }
+        throw err;
+      }
+    } else {
+      // TODO(Khoi4): Tự động tạo hồ sơ chứng cứ (dossier) và đưa STK/SĐT vào blacklist cộng đồng.
+    }
+
+    return {
+      transaction: mapDbTransaction(updatedRow as DbTxRow),
+    };
+  }
+
+  // Fallback bộ nhớ tạm
+  const txMem = memGlobal.__txMem!.get(cleanId);
+  if (!txMem) {
+    throw new AppError(404, "Không tìm thấy giao dịch.");
+  }
+  const allowedGuardian = txMem.user_id === "user_a" && cleanGuardianId === "guardian_a";
+  if (!allowedGuardian) {
+    throw new AppError(403, "Bạn không có quyền giám hộ cho giao dịch này.");
+  }
+  if (txMem.status !== "pending") {
+    throw new AppError(409, "Giao dịch đã được xử lý trước đó.");
+  }
+  if (decision === "allow") {
+    const w = memGlobal.__walletMem!.get(txMem.user_id);
+    if (!w || txMem.amount > w.balance) {
+      throw new AppError(409, "Số dư không đủ");
+    }
+    await applyCompleted(txMem.user_id, txMem.amount);
+  } else {
+    // TODO(Khoi4): Tự động tạo hồ sơ chứng cứ (dossier) và đưa STK/SĐT vào blacklist cộng đồng.
+  }
+
+  const now = new Date().toISOString();
+  const updated: Transaction = {
+    ...txMem,
+    status: decision === "block" ? "blocked" : "completed",
+    guardian_id: cleanGuardianId,
+    guardian_decision: decision,
+    guardian_decided_at: now,
+    updated_at: now,
+  };
+  memGlobal.__txMem!.set(cleanId, updated);
+  return { transaction: updated };
 }

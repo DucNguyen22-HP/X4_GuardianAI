@@ -67,6 +67,7 @@ export type TxStatus = "pending" | "blocked" | "completed"; // pending: đang gi
 export interface Transaction {
   id: string;
   user_id: string;
+  user_display_name?: string;
   recipient_account: string;
   recipient_phone?: string;
   recipient_name?: string;

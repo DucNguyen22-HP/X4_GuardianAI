@@ -18,8 +18,8 @@ Kiểu TypeScript chuẩn nằm trong [`lib/types.ts`](../lib/types.ts).
 | `GET` | `/api/transactions/[id]` | **THẬT** | Lấy chi tiết/trạng thái một giao dịch từ DB |
 | `POST` | `/api/analyze` | **THẬT** | Phân tích lời nói/văn bản Tầng 2 (Gemini STT + LLM, có `fallback`) |
 | `POST` | `/api/verify` | **STUB** | Hỏi-đáp xác minh 3 vòng với người dùng (khối sau thay bằng LLM) |
-| `GET` | `/api/guardian/pending` | **STUB** | Danh sách giao dịch chờ/đã xử lý cho màn hình Giám hộ |
-| `POST` | `/api/transactions/[id]/decision` | **STUB** | Giám hộ quyết định `block` hoặc `allow` giao dịch |
+| `GET` | `/api/guardian/pending` | **THẬT** | Danh sách giao dịch chờ/đã xử lý cho màn hình Giám hộ (kèm `user_display_name?`) |
+| `POST` | `/api/transactions/[id]/decision` | **THẬT** | Giám hộ quyết định `block` hoặc `allow` giao dịch (trừ số dư khi `allow`) |
 | `GET` | `/api/wallet` | **THẬT** | Thông tin ví giả lập (số dư + tối đa 10 giao dịch gần nhất) |
 | `GET` | `/api/dossier` | **STUB** | Lấy hồ sơ chứng cứ theo `transaction_id` |
 | `POST` | `/api/dossier` | **STUB** *(đẩy blacklist thật)* | Tạo hồ sơ chứng cứ & đẩy STK vào blacklist cộng đồng |
@@ -270,12 +270,12 @@ Khi hoàn tất (`done: true`):
 
 ---
 
-### 5.6. `GET /api/guardian/pending` (**STUB**)
-Lấy danh sách giao dịch cho màn hình Giám hộ (dùng polling 2–3 giây).
+### 5.6. `GET /api/guardian/pending` (**THẬT**)
+Lấy danh sách giao dịch của các người dùng được liên kết trong `guardian_links` cho màn hình Giám hộ (dùng polling 2–3 giây). Mỗi item có thêm trường optional `user_display_name` lấy từ `wallets.display_name`. Nếu `guardian_id` chưa liên kết ai, trả `{ "items": [] }`.
 
 **Request:** `GET /api/guardian/pending?guardian_id=guardian_a&status=pending`  
-- `guardian_id` (bắt buộc).
-- `status`: `"pending"` (mặc định) hoặc `"all"`.
+- `guardian_id` (bắt buộc, thiếu → `400`).
+- `status`: `"pending"` (mặc định) hoặc `"all"`, sắp xếp mới nhất trước.
 
 **Response (`200`, `GuardianPendingResponse`):**
 ```json
@@ -284,6 +284,7 @@ Lấy danh sách giao dịch cho màn hình Giám hộ (dùng polling 2–3 giâ
     {
       "id": "tx-stub-001",
       "user_id": "user_a",
+      "user_display_name": "Bác Lan (người dùng cần bảo vệ)",
       "recipient_account": "1234567890",
       "recipient_phone": "0901234567",
       "recipient_name": "NGUYEN VAN X",
@@ -313,8 +314,8 @@ Lấy danh sách giao dịch cho màn hình Giám hộ (dùng polling 2–3 giâ
 
 ---
 
-### 5.7. `POST /api/transactions/[id]/decision` (**STUB**)
-Giám hộ ra quyết định chặn (`block`) hoặc cho phép (`allow`) giao dịch.
+### 5.7. `POST /api/transactions/[id]/decision` (**THẬT**)
+Giám hộ ra quyết định chặn (`block`) hoặc cho phép (`allow`) giao dịch đang `pending`. Cập nhật có điều kiện `WHERE id = ? AND status = 'pending'` để chống bấm đồng thời (`409` nếu đã xử lý hoặc không đủ số dư khi `allow`; `403` nếu `guardian_id` không liên kết với `user_id`; `404` nếu không tìm thấy giao dịch). Phần tự động tạo `dossier` + đưa STK vào blacklist khi `block` sẽ được gắn ở Khối 4.
 
 **Request (`GuardianDecisionRequest`):**
 ```json
