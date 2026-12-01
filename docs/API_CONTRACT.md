@@ -1,51 +1,457 @@
-# API Contract (A ↔ B)
+# API Contract — Guardian AI (A ↔ B)
 
-Kiểu TypeScript đầy đủ: `lib/types.ts`. Tất cả `POST` (trừ `/api/health` là `GET`), body JSON, trả JSON. Lỗi: `{ "error": "..." }` + HTTP 4xx/5xx.
-Trường `mock: true` = đang trả dữ liệu cứng (A sẽ bỏ dần từ 30/11, schema không đổi).
+Tài liệu nguồn cho Backend (các khối triển khai tiếp theo) và Frontend.  
+Kiểu TypeScript chuẩn nằm trong [`lib/types.ts`](../lib/types.ts).
 
-| Endpoint | Trạng thái 30/11 |
-|---|---|
-| POST /api/screen     | **LOGIC THẬT** |
-| POST /api/analyze    | **AI THẬT** (Gemini STT + LLM, hỗ trợ `fallback`) |
-| POST /api/verify     | mock hỏi 3 câu cố định (1/12 làm thật) |
-| POST /api/dossier    | mock hồ sơ, **nhưng thật sự đẩy STK vào blacklist** |
-| POST /api/reset-demo | **LOGIC THẬT** — yêu cầu header `x-reset-key` |
-| GET  /api/health     | **LOGIC THẬT** — kiểm tra cấu hình LLM & Supabase |
+- Tất cả request/response dùng JSON (`Content-Type: application/json`).
+- Mọi lỗi trả về dạng `{ "error": "..." }` (tiếng Việt, trừ `/api/reset-demo` trả `"unauthorized"` khi sai key) kèm HTTP status `4xx`/`5xx`.
+- Trường `mock: true` đánh dấu endpoint đang trả dữ liệu giả lập (STUB); khi chuyển sang logic thật, schema giữ nguyên và bỏ `mock`.
 
-## /api/screen (Tầng 1)
-Request: `{ "user_id":"user_a", "recipient_account":"9704000011112222", "amount":15000000, "recipient_phone":"...", "hour": 2 }`
-Response: `{ "verdict":"allow|block|review", "reasons":["..."], "rule_hits":["BLACKLIST_ACCOUNT"], "balance":20000000, "ratio":0.75 }`
-- `block`  → hiện màn chặn ngay (STK trong blacklist). Không cần gọi /analyze.
-- `review` → ≥2 rule hành vi kích hoạt → chuyển sang Pending, cho nghe/ghi âm rồi gọi /analyze.
-- `allow`  → cho chuyển.
+---
 
-Case để B test UI:
-| Case | Input | Kết quả |
+## 1. Bảng tổng hợp Endpoint
+
+| Method | Endpoint | Trạng thái | Mục đích |
+|---|---|---|---|
+| `POST` | `/api/screen` | **THẬT** | Sàng lọc rủi ro Tầng 1 (blacklist + rule hành vi) |
+| `POST` | `/api/transactions` | **STUB** | Tạo giao dịch mới (server tự chạy lại logic `screen`) |
+| `GET` | `/api/transactions/[id]` | **STUB** | Lấy chi tiết/trạng thái một giao dịch |
+| `POST` | `/api/analyze` | **THẬT** | Phân tích lời nói/văn bản Tầng 2 (Gemini STT + LLM, có `fallback`) |
+| `POST` | `/api/verify` | **STUB** | Hỏi-đáp xác minh 3 vòng với người dùng (khối sau thay bằng LLM) |
+| `GET` | `/api/guardian/pending` | **STUB** | Danh sách giao dịch chờ/đã xử lý cho màn hình Giám hộ |
+| `POST` | `/api/transactions/[id]/decision` | **STUB** | Giám hộ quyết định `block` hoặc `allow` giao dịch |
+| `GET` | `/api/wallet` | **STUB** | Thông tin ví giả lập (số dư + giao dịch gần đây) |
+| `GET` | `/api/dossier` | **STUB** | Lấy hồ sơ chứng cứ theo `transaction_id` |
+| `POST` | `/api/dossier` | **STUB** *(đẩy blacklist thật)* | Tạo hồ sơ chứng cứ & đẩy STK vào blacklist cộng đồng |
+| `POST` | `/api/reset-demo` | **THẬT** | Reset dữ liệu demo về seed ban đầu (cần header `x-reset-key`) |
+| `GET` | `/api/health` | **THẬT** | Kiểm tra trạng thái LLM & Supabase (hỗ trợ `?deep=1`) |
+
+---
+
+## 2. Quy tắc nghiệp vụ & Luồng hệ thống
+
+1. **Server tự chạy lại logic `screen` khi tạo giao dịch (`POST /api/transactions`)**:  
+   Frontend có thể gọi `POST /api/screen` để xem trước cảnh báo, nhưng khi bấm xác nhận tạo giao dịch (`POST /api/transactions`), server **luôn tự chạy lại** logic sàng lọc (`screen`) từ dữ liệu nguồn (ví, lịch sử giao dịch, blacklist) để chống giả mạo từ client.
+2. **AI không tự chặn — Giám hộ quyết định**:  
+   - Nếu STK/SĐT đã nằm trong `blacklist`, `screen` trả `verdict: "block"` ngay lập tức (giao dịch bị chặn ở Tầng 1).
+   - Nếu kích hoạt quy tắc nghi ngờ (`verdict: "review"`), giao dịch ở trạng thái `pending` để người dùng thực hiện Tầng 2 (`/api/analyze` + `/api/verify`). **AI chỉ chấm điểm rủi ro (`risk_score`, `final_risk`) và trích xuất bằng chứng**, tuyệt đối không tự ý chặn hay trừ tiền; **Giám hộ** là người ra quyết định cuối cùng qua `POST /api/transactions/[id]/decision`.
+3. **Quyết định `block` tự tạo hồ sơ & đưa STK vào blacklist cộng đồng**:  
+   Khi Giám hộ chọn `decision: "block"`, server chuyển `status` giao dịch thành `"blocked"`, tự động tạo hồ sơ chứng cứ (`dossier`) và thêm STK (cũng như SĐT nếu có) vào bảng `blacklist` với `source: "community"` để bảo vệ các người dùng khác (hiệu ứng miễn dịch cộng đồng).
+4. **Đồng bộ trạng thái bằng Polling 2–3 giây**:  
+   - Màn hình Giám hộ (`/guardian`) poll `GET /api/guardian/pending?guardian_id=guardian_a&status=pending` mỗi **2–3 giây** để nhận giao dịch `pending` mới.
+   - Màn hình chờ của người dùng (`/transfer` hoặc `/intervention`) poll `GET /api/transactions/[id]` mỗi **2–3 giây** để cập nhật khi Giám hộ đã ra quyết định (`blocked` hoặc `completed`).
+
+---
+
+## 3. Quy ước trạng thái giao dịch (`TxStatus`)
+
+| `status` | Ý nghĩa | Khi nào xảy ra |
 |---|---|---|
-| Blacklist | account `9704000011112222` | block |
-| Chuyển bình thường | user_a, account `0011223344`, 500000 | allow |
-| Nghi ngờ | user_a, account `1234567890`, 18000000 | review (HIGH_RATIO + NEW_RECIPIENT) |
-| Miễn dịch | gọi /dossier với `{"account":"1111222233"}` rồi /screen với account đó | block, source=community |
+| `"pending"` | Đang giữ chờ Giám hộ | Giao dịch có `verdict: "review"`, đang trong quá trình phân tích/xác minh hoặc chờ Giám hộ quyết định |
+| `"blocked"` | Đã bị chặn | Bị chặn ngay từ Tầng 1 (`blacklist`) hoặc Giám hộ chọn `decision: "block"` |
+| `"completed"` | Đã chuyển (ví giả lập) | Giao dịch an toàn (`verdict: "allow"`) hoặc Giám hộ chọn `decision: "allow"` (ví giả lập trừ/cập nhật số dư) |
 
-Tài khoản: user_a (20tr), user_b (15tr), guardian_a.
+---
 
-## /api/analyze (Tầng 2 — AI thật)
-- Request: `{ "text"?: string, "audio_base64"?: string, "mime"?: string, "sample_id"?: string }`
-  - Cung cấp ít nhất 1 trong `text`, `audio_base64`, `sample_id` (thiếu cả 3 trả về `400`).
-  - Giới hạn: audio tối đa ~10MB, transcript tối đa ~5000 ký tự.
-  - `sample_id`: lấy transcript từ `data/scenarios/<sample_id>.json`.
-  - Audio hỗ trợ (Gemini): `audio/mp3` (`audio/mpeg`), `audio/wav`, `audio/ogg`, `audio/flac`, `audio/aac`. Định dạng không hỗ trợ (như `audio/webm` từ mic trình duyệt) trả `400` với `code: "UNSUPPORTED_AUDIO"`.
-- Response (`AnalyzeResponse`):
-  `{ "transcript": "...", "risk_score": 0..100, "signals": { "urgency": 0..25, "legal_threat": 0..25, "isolation": 0..25, "transfer_demand": 0..25 }, "evidence_quotes": ["..."], "scam_type": "...", "fallback"?: true }`
-  - `risk_score` được server tính từ tổng 4 tín hiệu sau khi clamp về `[0, 25]`.
-  - `evidence_quotes`: tối đa 4 câu trích nguyên văn có trong `transcript`.
-  - Nếu AI/STT lỗi hoặc timeout và request có `sample_id`, server trả kết quả dự phòng từ `data/fallback/<sample_id>.json` kèm `"fallback": true`; nếu không có `sample_id` trả về `502`.
+## 4. Mã lỗi HTTP & Ý nghĩa
 
-## /api/reset-demo (Test & Chấm thi)
-Khôi phục dữ liệu các bảng `blacklist`, `transactions`, `dossiers` về trạng thái seed ban đầu (hỗ trợ cả chế độ Supabase Postgres lẫn in-memory fallback).
-- Request: `POST /api/reset-demo` (không cần body). Bắt buộc gửi header `x-reset-key` khớp với `RESET_KEY` (hoặc `RESET_SECRET_KEY`). Thiếu, sai hoặc chưa cấu hình trả về `401` `{ "error": "unauthorized" }`.
-- Response: `{ "ok": true, "mode": "memory" | "supabase", "reset": { "blacklist": 3, "transactions": 2, "dossiers": 0 } }`
+Mọi lỗi đều trả JSON `{ "error": "<Thông báo tiếng Việt>" }` (có thể kèm `code` nếu cần phân biệt).
 
-## /api/health
-- Request: `GET /api/health` (tùy chọn `?deep=1` để gọi thử LLM)
-- Response: `{ "ok": true, "provider": "gemini" | "openai" | "groq" | "openrouter", "model": "...", "llm_configured": boolean, "supabase": boolean, "supabase_ok": boolean, "supabase_fallback_active": boolean, "llm_ok"?: boolean }`
+| HTTP Status | Ý nghĩa | Trường hợp thường gặp |
+|---|---|---|
+| `400` Bad Request | Dữ liệu gửi lên thiếu hoặc sai định dạng | JSON lỗi, thiếu `user_id`/`recipient_account`/`guardian_id`/`transaction_id`, `amount <= 0`, `hour` ngoài `0..23`, `decision` không phải `block`/`allow`, `audio/webm` không hỗ trợ (`code: "UNSUPPORTED_AUDIO"`) |
+| `403` Forbidden | Không có quyền thực hiện thao tác | `guardian_id` không phải người giám hộ được liên kết với `user_id` của giao dịch |
+| `404` Not Found | Không tìm thấy tài nguyên | `transaction_id`, `user_id`, hoặc `dossier` không tồn tại trong hệ thống |
+| `409` Conflict | Xung đột trạng thái nghiệp vụ | Giao dịch đã được xử lý trước đó (`status` đã là `blocked` hoặc `completed`, không thể ra quyết định lại) |
+| `502` Bad Gateway | Lỗi dịch vụ AI/STT bên ngoài | Gọi Gemini/LLM hoặc STT thất bại/timeout (khi không có `fallback`) |
+
+---
+
+## 5. Chi tiết từng Endpoint (Request / Response JSON)
+
+### 5.1. `POST /api/screen` (**THẬT**)
+Sàng lọc rủi ro Tầng 1.
+
+**Request:**
+```json
+{
+  "user_id": "user_a",
+  "recipient_account": "1234567890",
+  "recipient_phone": "0901234567",
+  "recipient_name": "NGUYEN VAN X",
+  "amount": 18000000,
+  "note": "Chuyển tiền xác minh",
+  "hour": 2
+}
+```
+
+**Response (`200`):**
+```json
+{
+  "verdict": "review",
+  "reasons": [
+    "Tài khoản nhận chưa từng giao dịch trước đây",
+    "Số tiền chuyển chiếm tỷ lệ cao so với số dư hiện tại"
+  ],
+  "rule_hits": ["NEW_RECIPIENT", "HIGH_RATIO"],
+  "balance": 20000000,
+  "ratio": 0.9
+}
+```
+- `verdict`: `"allow"` | `"block"` | `"review"`.
+- Case test nhanh: STK `9704000011112222` → `block`; `user_a` + `0011223344` + `500000` → `allow`; `user_a` + `1234567890` + `18000000` → `review`.
+
+---
+
+### 5.2. `POST /api/transactions` (**STUB**)
+Tạo giao dịch mới. Ở bản thật, server tự chạy lại `screen` và lưu bảng `transactions`.
+
+**Request (`CreateTransactionRequest`):**
+```json
+{
+  "user_id": "user_a",
+  "recipient_account": "1234567890",
+  "recipient_phone": "0901234567",
+  "recipient_name": "NGUYEN VAN X",
+  "amount": 18000000,
+  "note": "Chuyển tiền xác minh tài khoản",
+  "hour": 14
+}
+```
+
+**Response (`201`, `CreateTransactionResponse`):**
+```json
+{
+  "transaction": {
+    "id": "tx-stub-001",
+    "user_id": "user_a",
+    "recipient_account": "1234567890",
+    "recipient_phone": "0901234567",
+    "recipient_name": "NGUYEN VAN X",
+    "amount": 18000000,
+    "note": "Chuyển tiền xác minh tài khoản",
+    "status": "pending",
+    "verdict": "review",
+    "reasons": [
+      "Tài khoản nhận chưa từng giao dịch trước đây",
+      "Số tiền chuyển chiếm tỷ lệ cao so với số dư hiện tại"
+    ],
+    "qa_history": [],
+    "guardian_id": "guardian_a",
+    "created_at": "2026-12-01T10:00:00.000Z",
+    "updated_at": "2026-12-01T10:00:00.000Z"
+  },
+  "screen": {
+    "verdict": "review",
+    "reasons": [
+      "Tài khoản nhận chưa từng giao dịch trước đây",
+      "Số tiền chuyển chiếm tỷ lệ cao so với số dư hiện tại"
+    ],
+    "rule_hits": ["NEW_RECIPIENT", "HIGH_RATIO"],
+    "balance": 20000000,
+    "ratio": 0.9
+  },
+  "mock": true
+}
+```
+
+---
+
+### 5.3. `GET /api/transactions/[id]` (**STUB**)
+Lấy chi tiết giao dịch theo `id` (dùng để polling trạng thái sau khi tạo giao dịch).
+
+**Request:** `GET /api/transactions/tx-stub-001`
+
+**Response (`200`, `Transaction`):**
+```json
+{
+  "id": "tx-stub-001",
+  "user_id": "user_a",
+  "recipient_account": "1234567890",
+  "recipient_phone": "0901234567",
+  "recipient_name": "NGUYEN VAN X",
+  "amount": 18000000,
+  "note": "Chuyển tiền xác minh tài khoản",
+  "status": "pending",
+  "verdict": "review",
+  "reasons": [
+    "Tài khoản nhận chưa từng giao dịch trước đây",
+    "Số tiền chuyển chiếm tỷ lệ cao so với số dư hiện tại"
+  ],
+  "risk_score": 88,
+  "scam_type": "Giả danh công an",
+  "transcript": "Tôi là cán bộ điều tra, tài khoản của bác liên quan đường dây rửa tiền, cần chuyển tiền ngay và không được nói với ai.",
+  "evidence_quotes": ["liên quan đường dây rửa tiền", "không được nói với ai"],
+  "qa_history": [
+    {
+      "q": "Người gọi có yêu cầu bạn giữ bí mật, không nói với người thân không?",
+      "a": "Có, họ dặn tuyệt đối không nói cho con cái biết."
+    }
+  ],
+  "final_risk": 92,
+  "guardian_id": "guardian_a",
+  "created_at": "2026-12-01T10:00:00.000Z",
+  "updated_at": "2026-12-01T10:01:00.000Z"
+}
+```
+
+---
+
+### 5.4. `POST /api/analyze` (**THẬT**)
+Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini STT + LLM.
+
+**Request (`AnalyzeRequest`):**
+```json
+{
+  "transaction_id": "tx-stub-001",
+  "sample_id": "SCAM-01"
+}
+```
+- Cung cấp ít nhất 1 trong `text`, `audio_base64`, `sample_id` (thiếu cả 3 → `400`).
+- Giới hạn: audio ≤ 10MB, transcript ≤ 5000 ký tự.
+- Audio hỗ trợ: `audio/mp3` (`audio/mpeg`), `audio/wav`, `audio/ogg`, `audio/flac`, `audio/aac`. (`audio/webm` trả `400` với `code: "UNSUPPORTED_AUDIO"`).
+
+**Response (`200`, `AnalyzeResponse`):**
+```json
+{
+  "transcript": "Tôi là cán bộ điều tra...",
+  "risk_score": 88,
+  "signals": {
+    "urgency": 22,
+    "legal_threat": 24,
+    "isolation": 22,
+    "transfer_demand": 20
+  },
+  "evidence_quotes": ["liên quan đường dây rửa tiền", "không được nói với ai"],
+  "scam_type": "Giả danh công an",
+  "fallback": false
+}
+```
+
+---
+
+### 5.5. `POST /api/verify` (**STUB**)
+Xác minh đa vòng với người dùng.
+
+**Request (`VerifyRequest`):**
+```json
+{
+  "transaction_id": "tx-stub-001",
+  "answer": "Có, họ dặn không được nói với ai",
+  "history": [
+    {
+      "q": "Người gọi có yêu cầu bạn giữ bí mật, không nói với người thân không?",
+      "a": "Có, họ dặn không được nói với ai"
+    }
+  ]
+}
+```
+
+**Response (`200`, `VerifyResponse`):**
+```json
+{
+  "done": false,
+  "next_question": "Cơ quan công an thật có yêu cầu chuyển tiền vào tài khoản cá nhân không? Bạn đã tự gọi lại số chính thức để kiểm tra chưa?",
+  "round": 2,
+  "max_rounds": 3,
+  "mock": true
+}
+```
+Khi hoàn tất (`done: true`):
+```json
+{
+  "done": true,
+  "final_risk": 95,
+  "round": 3,
+  "max_rounds": 3,
+  "mock": true
+}
+```
+
+---
+
+### 5.6. `GET /api/guardian/pending` (**STUB**)
+Lấy danh sách giao dịch cho màn hình Giám hộ (dùng polling 2–3 giây).
+
+**Request:** `GET /api/guardian/pending?guardian_id=guardian_a&status=pending`  
+- `guardian_id` (bắt buộc).
+- `status`: `"pending"` (mặc định) hoặc `"all"`.
+
+**Response (`200`, `GuardianPendingResponse`):**
+```json
+{
+  "items": [
+    {
+      "id": "tx-stub-001",
+      "user_id": "user_a",
+      "recipient_account": "1234567890",
+      "recipient_phone": "0901234567",
+      "recipient_name": "NGUYEN VAN X",
+      "amount": 18000000,
+      "note": "Chuyển tiền xác minh tài khoản",
+      "status": "pending",
+      "verdict": "review",
+      "reasons": [
+        "Tài khoản nhận chưa từng giao dịch trước đây",
+        "Số tiền chuyển chiếm tỷ lệ cao so với số dư hiện tại"
+      ],
+      "risk_score": 88,
+      "scam_type": "Giả danh công an",
+      "evidence_quotes": ["liên quan đường dây rửa tiền", "không được nói với ai"],
+      "qa_history": [
+        { "q": "Người gọi có yêu cầu bạn giữ bí mật, không nói với người thân không?", "a": "Có" }
+      ],
+      "final_risk": 92,
+      "guardian_id": "guardian_a",
+      "created_at": "2026-12-01T10:00:00.000Z",
+      "updated_at": "2026-12-01T10:01:00.000Z"
+    }
+  ],
+  "mock": true
+}
+```
+
+---
+
+### 5.7. `POST /api/transactions/[id]/decision` (**STUB**)
+Giám hộ ra quyết định chặn (`block`) hoặc cho phép (`allow`) giao dịch.
+
+**Request (`GuardianDecisionRequest`):**
+```json
+{
+  "guardian_id": "guardian_a",
+  "decision": "block"
+}
+```
+
+**Response (`200`, `GuardianDecisionResponse` — khi `decision: "block"`):**
+```json
+{
+  "transaction": {
+    "id": "tx-stub-001",
+    "user_id": "user_a",
+    "recipient_account": "1234567890",
+    "recipient_phone": "0901234567",
+    "recipient_name": "NGUYEN VAN X",
+    "amount": 18000000,
+    "status": "blocked",
+    "verdict": "review",
+    "reasons": [
+      "Tài khoản nhận chưa từng giao dịch trước đây",
+      "Số tiền chuyển chiếm tỷ lệ cao so với số dư hiện tại"
+    ],
+    "risk_score": 88,
+    "scam_type": "Giả danh công an",
+    "evidence_quotes": ["liên quan đường dây rửa tiền", "không được nói với ai"],
+    "qa_history": [
+      { "q": "Người gọi có yêu cầu bạn giữ bí mật, không nói với người thân không?", "a": "Có" }
+    ],
+    "final_risk": 92,
+    "guardian_id": "guardian_a",
+    "guardian_decision": "block",
+    "guardian_decided_at": "2026-12-01T10:02:00.000Z",
+    "created_at": "2026-12-01T10:00:00.000Z",
+    "updated_at": "2026-12-01T10:02:00.000Z"
+  },
+  "dossier": {
+    "id": "dos-stub-001",
+    "transaction_id": "tx-stub-001",
+    "risk_score": 92,
+    "summary": "Giám hộ đã chặn giao dịch nghi ngờ giả danh công an và đưa STK vào blacklist cộng đồng.",
+    "entities": {
+      "account": "1234567890",
+      "phone": "0901234567",
+      "name": "NGUYEN VAN X",
+      "amount": 18000000
+    },
+    "scam_type": "Giả danh công an",
+    "evidence": ["liên quan đường dây rửa tiền", "không được nói với ai"],
+    "blacklisted": true,
+    "created_at": "2026-12-01T10:02:00.000Z",
+    "mock": true
+  },
+  "mock": true
+}
+```
+Khi `decision: "allow"`: `transaction.status` là `"completed"` và không có trường `dossier`.
+
+---
+
+### 5.8. `GET /api/wallet` (**STUB**)
+Lấy thông tin ví giả lập và các giao dịch gần đây.
+
+**Request:** `GET /api/wallet?user_id=user_a`
+
+**Response (`200`, `WalletResponse`):**
+```json
+{
+  "user_id": "user_a",
+  "display_name": "Bác Lan (người dùng cần bảo vệ)",
+  "balance": 20000000,
+  "recent": [
+    {
+      "id": "tx-stub-000",
+      "user_id": "user_a",
+      "recipient_account": "0011223344",
+      "recipient_name": "TRAN THI HOA",
+      "amount": 500000,
+      "note": "Tiền chợ tuần",
+      "status": "completed",
+      "verdict": "allow",
+      "reasons": [],
+      "qa_history": [],
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "updated_at": "2026-12-01T09:00:00.000Z"
+    }
+  ],
+  "mock": true
+}
+```
+
+---
+
+### 5.9. `GET /api/dossier` (**STUB**) & `POST /api/dossier` (**STUB** *(đẩy blacklist thật)*)
+
+#### `GET /api/dossier?transaction_id=...`
+**Response (`200`, `DossierResponse`):**
+```json
+{
+  "id": "dos-stub-001",
+  "transaction_id": "tx-stub-001",
+  "risk_score": 92,
+  "summary": "Hồ sơ chứng cứ lừa đảo giả danh công an — đã đưa STK vào blacklist cộng đồng.",
+  "entities": {
+    "account": "1234567890",
+    "phone": "0901234567",
+    "name": "NGUYEN VAN X",
+    "amount": 18000000
+  },
+  "scam_type": "Giả danh công an",
+  "evidence": ["liên quan đường dây rửa tiền", "không được nói với ai"],
+  "blacklisted": true,
+  "created_at": "2026-12-01T10:02:00.000Z",
+  "mock": true
+}
+```
+
+#### `POST /api/dossier`
+**Request (`DossierRequest`):**
+```json
+{
+  "transaction_id": "tx-stub-001"
+}
+```
+**Response (`200`, `DossierResponse`):** Giống cấu trúc `DossierResponse` (hiện tại bản mock tạm thời vẫn nhận thêm `account?` để test miễn dịch cộng đồng).
+
+---
+
+### 5.10. `POST /api/reset-demo` (**THẬT**)
+Khôi phục các bảng `blacklist`, `transactions`, `dossiers` về seed ban đầu.
+- Bắt buộc header `x-reset-key` khớp `RESET_KEY` (hoặc `RESET_SECRET_KEY`). Sai/thiếu trả `401` `{ "error": "unauthorized" }`.
+- **Response (`200`):** `{ "ok": true, "mode": "memory" | "supabase", "reset": { "blacklist": 3, "transactions": 2, "dossiers": 0 } }`.
+
+---
+
+### 5.11. `GET /api/health` (**THẬT**)
+Kiểm tra cấu hình LLM & Supabase (tùy chọn `?deep=1` để gọi thử LLM).
+- **Response (`200`):** `{ "ok": true, "provider": "gemini" | "openai" | "groq" | "openrouter", "model": "...", "llm_configured": boolean, "supabase": boolean, "supabase_ok": boolean, "supabase_fallback_active": boolean, "llm_ok"?: boolean }`.

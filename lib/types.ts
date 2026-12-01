@@ -19,7 +19,13 @@ export interface ScreenResponse {
   ratio?: number;             // amount / balance
 }
 
-export interface AnalyzeRequest { text?: string; audio_base64?: string; mime?: string; sample_id?: string }
+export interface AnalyzeRequest {
+  text?: string;
+  audio_base64?: string;
+  mime?: string;
+  sample_id?: string;
+  transaction_id?: string;
+}
 export interface AnalyzeResponse {
   transcript: string;
   risk_score: number;                       // 0-100
@@ -35,15 +41,94 @@ export interface VerifyResponse {
   next_question?: string;
   final_risk?: number;
   done: boolean;
+  round?: number;
+  max_rounds?: number;
+  fallback?: boolean;
   mock?: boolean;
 }
 
-export interface DossierRequest { transaction_id: string; guardian_decision?: "block" | "allow" }
+export interface DossierRequest { transaction_id: string }
 export interface DossierResponse {
+  id?: string;
+  transaction_id?: string;
+  risk_score?: number;
+  summary?: string;
   entities: { account: string; phone?: string; name?: string; amount: number };
   scam_type: string;
   evidence: string[];
   blacklisted: boolean;
   created_at: string;
   mock?: boolean;
+}
+
+// ===== GIAO DỊCH, GIÁM HỘ & VÍ GIẢ LẬP =====
+export type TxStatus = "pending" | "blocked" | "completed"; // pending: đang giữ chờ Giám hộ; blocked: bị chặn; completed: đã chuyển (ví giả lập)
+
+export interface Transaction {
+  id: string;
+  user_id: string;
+  recipient_account: string;
+  recipient_phone?: string;
+  recipient_name?: string;
+  amount: number;
+  note?: string;
+  status: TxStatus;
+  verdict: "allow" | "block" | "review";
+  reasons: string[];
+  risk_score?: number;
+  scam_type?: string;
+  transcript?: string;
+  evidence_quotes?: string[];
+  qa_history: { q: string; a: string | null }[];
+  final_risk?: number;
+  guardian_id?: string;
+  guardian_decision?: "block" | "allow";
+  guardian_decided_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTransactionRequest {
+  user_id: string;
+  recipient_account: string;
+  recipient_phone?: string;
+  recipient_name?: string;
+  amount: number;
+  note?: string;
+  hour?: number;
+}
+
+export interface CreateTransactionResponse {
+  transaction: Transaction;
+  screen: ScreenResponse;
+  mock?: boolean;
+}
+
+export interface GuardianPendingResponse {
+  items: Transaction[];
+  mock?: boolean;
+}
+
+export interface GuardianDecisionRequest {
+  guardian_id: string;
+  decision: "block" | "allow";
+}
+
+export interface GuardianDecisionResponse {
+  transaction: Transaction;
+  dossier?: DossierResponse;
+  mock?: boolean;
+}
+
+export interface WalletResponse {
+  user_id: string;
+  display_name: string;
+  balance: number;
+  recent: Transaction[];
+  mock?: boolean;
+}
+
+export interface ApiErrorResponse {
+  error: string;
+  code?: string;
 }
