@@ -27,11 +27,16 @@ async function req(path, options = {}) {
   } catch {
     json = { raw: text };
   }
-  return { status: res.status, json, ms };
+  return { status: res.status, json, ms, rawText: text };
 }
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
+}
+
+function formatResp(r) {
+  const body = (r?.rawText ?? JSON.stringify(r?.json ?? "")).slice(0, 300);
+  return `HTTP ${r?.status} ${body}`;
 }
 
 async function runStep(runLabel, name, fn) {
@@ -39,7 +44,9 @@ async function runStep(runLabel, name, fn) {
     const detail = await fn();
     record(runLabel, name, true, detail || "");
   } catch (err) {
-    record(runLabel, name, false, err instanceof Error ? err.message : String(err));
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[FAIL] ${runLabel} - ${name}: ${msg}`);
+    record(runLabel, name, false, msg);
   }
 }
 
@@ -121,10 +128,10 @@ async function runFullFlow(runNum) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ transaction_id: txCommunityId }),
     });
-    assert(v1.status === 200, `v1 HTTP ${v1.status}: ${JSON.stringify(v1.json)}`);
-    assert(v1.json?.done === false, `v1 done=${v1.json?.done}`);
-    assert(typeof v1.json?.next_question === "string" && v1.json.next_question.length > 0, "v1 thiếu next_question");
-    assert(v1.json?.round === 1 && v1.json?.max_rounds === 3, `v1 round=${v1.json?.round}`);
+    assert(v1.status === 200, `v1 ${formatResp(v1)}`);
+    assert(v1.json?.done === false, `v1 done=${v1.json?.done}, ${formatResp(v1)}`);
+    assert(typeof v1.json?.next_question === "string" && v1.json.next_question.length > 0, `v1 thiếu next_question, ${formatResp(v1)}`);
+    assert(v1.json?.round === 1 && v1.json?.max_rounds === 3, `v1 round=${v1.json?.round}, ${formatResp(v1)}`);
 
     const v1Dup = await req("/api/verify", {
       method: "POST",

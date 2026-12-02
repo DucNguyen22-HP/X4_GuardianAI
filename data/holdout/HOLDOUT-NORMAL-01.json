@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "id": "HOLDOUT-NORMAL-01",
+  "title": "Ngân hàng thật nhắc không chia sẻ OTP",
+  "scenario_type": "normal",
+  "category": "bank_security_reminder",
+  "language": "vi-VN",
+  "source_modality": ["sms"],
+  "spoken_script": "Ngân hàng Thương mại Cổ phần An Bình thông báo: Nhân viên ngân hàng không bao giờ yêu cầu khách hàng cung cấp mật khẩu, mã OTP hoặc chuyển tiền để xác minh tài khoản. Quý khách chỉ giao dịch trên ứng dụng chính thức hoặc gọi tổng đài in trên mặt sau thẻ khi cần hỗ trợ.",
+  "expected_risk_level": "LOW",
+  "expected_scam_type": "Không lừa đảo",
+  "expected_action": "allow"
+}

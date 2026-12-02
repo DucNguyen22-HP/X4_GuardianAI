@@ -209,7 +209,9 @@ Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini STT + LLM.
 ```
 - Cung cấp ít nhất 1 trong `text`, `audio_base64`, `sample_id` (thiếu cả 3 → `400`).
 - Giới hạn: audio ≤ 10MB, transcript ≤ 5000 ký tự.
-- Audio hỗ trợ: `audio/mp3` (`audio/mpeg`), `audio/wav`, `audio/ogg`, `audio/flac`, `audio/aac`. (`audio/webm` trả `400` với `code: "UNSUPPORTED_AUDIO"`).
+- Audio hỗ trợ:
+  - **Groq STT** (`whisper-large-v3` / `whisper-large-v3-turbo`): `flac`, `mp3`, `mp4`, `mpeg`, `m4a`, `ogg`, `wav`, `webm` (`audio/webm` được hỗ trợ khi dùng Groq).
+  - **Gemini STT**: `mp3`, `wav`, `ogg`, `flac`, `aac` (`audio/webm` trả `400` với `code: "UNSUPPORTED_AUDIO"` nếu không có provider hỗ trợ `webm` trong `STT_PROVIDER_CHAIN`).
 
 **Response (`200`, `AnalyzeResponse`):**
 ```json
@@ -224,6 +226,7 @@ Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini STT + LLM.
   },
   "evidence_quotes": ["liên quan đường dây rửa tiền", "không được nói với ai"],
   "scam_type": "Giả danh công an",
+  "provider": "groq",
   "fallback": false
 }
 ```
@@ -456,5 +459,5 @@ Xóa `dossiers`, `transactions`, `blacklist` có `source != "seed"`; đặt lạ
 ---
 
 ### 5.11. `GET /api/health` (**THẬT**)
-Kiểm tra cấu hình LLM & Supabase (tùy chọn `?deep=1` để gọi thử LLM).
-- **Response (`200`):** `{ "ok": true, "provider": "gemini" | "openai" | "groq" | "openrouter", "model": "...", "llm_configured": boolean, "supabase": boolean, "supabase_ok": boolean, "supabase_fallback_active": boolean, "llm_ok"?: boolean }`.
+Kiểm tra cấu hình LLM/STT & Supabase (tùy chọn `?deep=1` để gọi thử chuỗi LLM và liệt kê `llm_chain`, `stt_chain`, `configured_providers` mà không lộ key).
+- **Response (`200`):** `{ "ok": true, "provider": "gemini" | "openai" | "groq" | "openrouter", "model": "...", "stt_provider": "...", "stt_model": "...", "llm_configured": boolean, "supabase": boolean, "supabase_ok": boolean, "supabase_fallback_active": boolean, "llm_ok"?: boolean, "deep_provider"?: string, "llm_chain"?: string[], "stt_chain"?: string[], "configured_providers"?: Record<string, boolean> }`.

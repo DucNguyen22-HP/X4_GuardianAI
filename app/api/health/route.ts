@@ -1,5 +1,15 @@
 import { NextResponse } from "next/server";
-import { chatJSON, getModel, getProvider, isConfigured } from "@/lib/llm";
+import {
+  chatJSONWithMeta,
+  getConfiguredProviders,
+  getLLMProviderChain,
+  getModel,
+  getProvider,
+  getSTTModel,
+  getSTTProvider,
+  getSTTProviderChain,
+  isConfigured,
+} from "@/lib/llm";
 import { isSupabaseFallbackActive, sb } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -28,20 +38,26 @@ export async function GET(req: Request) {
     }
   }
 
+  const llmChain = getLLMProviderChain();
+  const sttChain = getSTTProviderChain();
+  const configuredProviders = getConfiguredProviders();
+
   let llm_ok: boolean | undefined;
   let llm_error: string | undefined;
+  let deep_provider: string | undefined;
 
   if (deep) {
     if (!isConfigured()) {
       llm_ok = false;
-      llm_error = "Chưa cấu hình API key cho provider hiện tại";
+      llm_error = "Chưa cấu hình API key cho bất kỳ provider nào trong chuỗi LLM";
     } else {
       try {
-        await chatJSON<{ ok?: boolean }>(
+        const res = await chatJSONWithMeta<{ ok?: boolean }>(
           'Chỉ trả về JSON {"ok": true}',
           "ping"
         );
         llm_ok = true;
+        deep_provider = res.provider;
       } catch (err) {
         llm_ok = false;
         llm_error = err instanceof Error ? err.message : "Lỗi kết nối LLM";
@@ -53,11 +69,22 @@ export async function GET(req: Request) {
     ok: true,
     provider: getProvider(),
     model: getModel(),
+    stt_provider: getSTTProvider(),
+    stt_model: getSTTModel(),
     llm_configured: isConfigured(),
     supabase: Boolean(sb),
     supabase_ok,
     ...(supabase_error ? { supabase_error } : {}),
     supabase_fallback_active: isSupabaseFallbackActive(),
-    ...(deep ? { llm_ok, ...(llm_error ? { llm_error } : {}) } : {}),
+    ...(deep
+      ? {
+          llm_ok,
+          ...(deep_provider ? { deep_provider } : {}),
+          ...(llm_error ? { llm_error } : {}),
+          llm_chain: llmChain,
+          stt_chain: sttChain,
+          configured_providers: configuredProviders,
+        }
+      : {}),
   });
 }

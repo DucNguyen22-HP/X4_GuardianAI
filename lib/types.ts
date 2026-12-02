@@ -32,6 +32,7 @@ export interface AnalyzeResponse {
   signals: { urgency: number; legal_threat: number; isolation: number; transfer_demand: number }; // mỗi cái 0-25
   evidence_quotes: string[];
   scam_type: string;
+  provider?: string;
   mock?: boolean;
   fallback?: boolean;
 }

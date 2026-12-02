@@ -43,6 +43,21 @@ export const SUPPORTED_GEMINI_AUDIO_MIMES: Record<string, string> = {
   "audio/aac": "audio/aac",
 };
 
+// Theo tài liệu Groq STT (whisper-large-v3): flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm
+export const SUPPORTED_GROQ_AUDIO_MIMES: Record<string, string> = {
+  "audio/mp3": "mp3",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "mp4",
+  "audio/m4a": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/wav": "wav",
+  "audio/wave": "wav",
+  "audio/x-wav": "wav",
+  "audio/ogg": "ogg",
+  "audio/flac": "flac",
+  "audio/webm": "webm",
+};
+
 const MIME_TO_EXT: Record<string, string> = {
   "audio/mp3": "mp3",
   "audio/mpeg": "mp3",
@@ -53,32 +68,91 @@ const MIME_TO_EXT: Record<string, string> = {
   "audio/flac": "flac",
   "audio/aac": "aac",
   "audio/webm": "webm",
-  "audio/mp4": "m4a",
+  "audio/mp4": "mp4",
+  "audio/m4a": "m4a",
+  "audio/x-m4a": "m4a",
 };
 
-export function getProvider(): LLMProvider {
-  const raw = (process.env.LLM_PROVIDER || "gemini").trim().toLowerCase();
-  if (raw === "openai" || raw === "groq" || raw === "openrouter" || raw === "gemini") return raw;
-  return "gemini";
+function parseProvider(raw?: string): LLMProvider | null {
+  const norm = (raw || "").trim().toLowerCase();
+  if (norm === "openai" || norm === "groq" || norm === "openrouter" || norm === "gemini") {
+    return norm;
+  }
+  return null;
 }
 
-export function getModel(): string {
-  const provider = getProvider();
+export function getProvider(): LLMProvider {
+  return parseProvider(process.env.LLM_PROVIDER) || "gemini";
+}
+
+export function getSTTProvider(): LLMProvider {
+  return parseProvider(process.env.STT_PROVIDER) || getProvider();
+}
+
+export function getLLMProviderChain(): LLMProvider[] {
+  const raw = (process.env.LLM_PROVIDER_CHAIN || "").trim();
+  if (!raw) return [getProvider()];
+  const parsed = raw
+    .split(",")
+    .map((s) => parseProvider(s))
+    .filter((p): p is LLMProvider => p !== null);
+  const unique = Array.from(new Set(parsed));
+  return unique.length > 0 ? unique : [getProvider()];
+}
+
+export function getSTTProviderChain(): LLMProvider[] {
+  const raw = (process.env.STT_PROVIDER_CHAIN || "").trim();
+  if (!raw) {
+    const sttExplicit = parseProvider(process.env.STT_PROVIDER);
+    if (sttExplicit && sttExplicit !== "openrouter") {
+      return [sttExplicit];
+    }
+    return ["groq", "gemini"];
+  }
+  const parsed = raw
+    .split(",")
+    .map((s) => parseProvider(s))
+    .filter((p): p is LLMProvider => p !== null && p !== "openrouter");
+  const unique = Array.from(new Set(parsed));
+  return unique.length > 0 ? unique : ["groq", "gemini"];
+}
+
+export function getModel(provider: LLMProvider = getProvider()): string {
   if (provider === "openai") return (process.env.OPENAI_MODEL || "gpt-4o-mini").trim();
-  if (provider === "groq") return (process.env.GROQ_MODEL || "llama-3.3-70b-versatile").trim();
+  if (provider === "groq") return (process.env.GROQ_MODEL || "openai/gpt-oss-120b").trim();
   if (provider === "openrouter") return (process.env.OPENROUTER_MODEL || "baidu/ernie-5.5-flash-preview:free").trim();
   return (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
 }
 
-function getApiKey(provider: LLMProvider): string {
+export function getSTTModel(provider: LLMProvider = getSTTProvider()): string {
+  if (provider === "groq") return (process.env.GROQ_STT_MODEL || "whisper-large-v3").trim();
+  if (provider === "openai") return "whisper-1";
+  if (provider === "gemini") return getModel("gemini");
+  return getModel(provider);
+}
+
+export function getApiKey(provider: LLMProvider): string {
   if (provider === "openai") return (process.env.OPENAI_API_KEY || "").trim();
   if (provider === "groq") return (process.env.GROQ_API_KEY || "").trim();
   if (provider === "openrouter") return (process.env.OPENROUTER_API_KEY || "").trim();
   return (process.env.GEMINI_API_KEY || "").trim();
 }
 
+export function hasProviderKey(provider: LLMProvider): boolean {
+  return getApiKey(provider).length > 0;
+}
+
+export function getConfiguredProviders(): Record<LLMProvider, boolean> {
+  return {
+    groq: hasProviderKey("groq"),
+    gemini: hasProviderKey("gemini"),
+    openrouter: hasProviderKey("openrouter"),
+    openai: hasProviderKey("openai"),
+  };
+}
+
 export function isConfigured(): boolean {
-  return getApiKey(getProvider()).length > 0;
+  return getLLMProviderChain().some((p) => hasProviderKey(p));
 }
 
 function sanitizeMessage(msg: string, key: string): string {
@@ -155,7 +229,6 @@ function extractJSON<T>(rawText: string): T {
   try {
     return JSON.parse(stripped) as T;
   } catch {
-    // Tìm đối tượng JSON {...} đầu tiên trong phản hồi
     const start = stripped.indexOf("{");
     if (start !== -1) {
       let depth = 0;
@@ -201,7 +274,7 @@ async function geminiChatJSON<T>(
   if (!apiKey) {
     throw new LLMError("Chưa cấu hình GEMINI_API_KEY.", "NOT_CONFIGURED");
   }
-  const model = getModel();
+  const model = getModel("gemini");
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const timeoutMs = options?.timeoutMs ?? CHAT_TIMEOUT_MS;
   const fetchOpts = { retries: options?.retries, noRateLimitWait: options?.noRateLimitWait };
@@ -295,7 +368,7 @@ async function openAICompatChatJSON<T>(
       : provider === "openrouter"
         ? "https://openrouter.ai/api/v1"
         : "https://api.openai.com/v1";
-  const model = getModel();
+  const model = getModel(provider);
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -327,7 +400,6 @@ async function openAICompatChatJSON<T>(
       fetchOpts
     );
 
-    // Nếu model không hỗ trợ response_format json_object, thử bỏ tham số đó
     if (res.status === 400 && useResponseFormat) {
       delete bodyObj.response_format;
       res = await fetchWithTimeoutAndRetry(
@@ -374,10 +446,58 @@ async function openAICompatChatJSON<T>(
     if ((options?.retries ?? 1) <= 0) {
       throw err;
     }
-    // Retry 1 lần nếu parse JSON lỗi
     const raw2 = await callOnce(true, "CHỈ trả về đúng một đối tượng JSON hợp lệ, không kèm văn bản hay markdown.");
     return extractJSON<T>(raw2);
   }
+}
+
+async function callChatProvider<T>(
+  provider: LLMProvider,
+  system: string,
+  user: string,
+  responseSchema?: JSONSchemaProperty,
+  options?: ChatJSONOptions
+): Promise<T> {
+  if (provider === "gemini") {
+    return geminiChatJSON<T>(system, user, responseSchema, options);
+  }
+  return openAICompatChatJSON<T>(provider, system, user, options);
+}
+
+export async function chatJSONWithMeta<T = unknown>(
+  system: string,
+  user: string,
+  responseSchema?: JSONSchemaProperty,
+  options?: ChatJSONOptions
+): Promise<{ data: T; provider: LLMProvider; model: string }> {
+  const chain = getLLMProviderChain().filter((p) => hasProviderKey(p));
+  if (chain.length === 0) {
+    throw new LLMError("Chưa cấu hình API key cho bất kỳ LLM provider nào.", "NOT_CONFIGURED");
+  }
+
+  let lastError: unknown;
+  for (let i = 0; i < chain.length; i++) {
+    const provider = chain[i];
+    const model = getModel(provider);
+    const started = Date.now();
+    try {
+      const data = await callChatProvider<T>(provider, system, user, responseSchema, options);
+      console.info("[llm.chat]", { provider, model, ms: Date.now() - started });
+      return { data, provider, model };
+    } catch (err) {
+      lastError = err;
+      const code = err instanceof LLMError ? err.code : "UNKNOWN";
+      console.warn("[llm.chat] provider failed:", {
+        provider,
+        model,
+        code,
+        ms: Date.now() - started,
+        hasNext: i < chain.length - 1,
+      });
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new LLMError("Tất cả LLM provider đều thất bại.", "PROVIDER_ERROR");
 }
 
 export async function chatJSON<T = unknown>(
@@ -386,11 +506,8 @@ export async function chatJSON<T = unknown>(
   responseSchema?: JSONSchemaProperty,
   options?: ChatJSONOptions
 ): Promise<T> {
-  const provider = getProvider();
-  if (provider === "gemini") {
-    return geminiChatJSON<T>(system, user, responseSchema, options);
-  }
-  return openAICompatChatJSON<T>(provider, system, user, options);
+  const res = await chatJSONWithMeta<T>(system, user, responseSchema, options);
+  return res.data;
 }
 
 async function geminiTranscribe(buffer: Buffer, mime: string): Promise<string> {
@@ -409,7 +526,7 @@ async function geminiTranscribe(buffer: Buffer, mime: string): Promise<string> {
     );
   }
 
-  const model = getModel();
+  const model = getModel("gemini");
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const res = await fetchWithTimeoutAndRetry(
@@ -465,103 +582,6 @@ async function geminiTranscribe(buffer: Buffer, mime: string): Promise<string> {
   return transcript;
 }
 
-async function openRouterTranscribe(buffer: Buffer, mime: string): Promise<string> {
-  const apiKey = getApiKey("openrouter");
-  if (!apiKey) {
-    throw new LLMError("Chưa cấu hình OPENROUTER_API_KEY.", "NOT_CONFIGURED");
-  }
-
-  const baseMime = normalizeMime(mime);
-  if (!SUPPORTED_GEMINI_AUDIO_MIMES[baseMime]) {
-    throw new LLMError(
-      `UNSUPPORTED_AUDIO: Định dạng âm thanh "${mime || "không rõ"}" không được hỗ trợ qua OpenRouter. Hỗ trợ: mp3, wav, ogg, flac, aac.`,
-      "UNSUPPORTED_AUDIO",
-      400
-    );
-  }
-
-  const format = MIME_TO_EXT[baseMime] || "mp3";
-  const configuredModel = getModel();
-  const sttModel =
-    (process.env.OPENROUTER_STT_MODEL || "").trim() ||
-    (configuredModel.startsWith("google/gemini-") || configuredModel.includes("omni") || configuredModel.includes("audio")
-      ? configuredModel
-      : "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free");
-
-  const res = await fetchWithTimeoutAndRetry(
-    "https://openrouter.ai/api/v1/chat/completions",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-        "HTTP-Referer": (process.env.OPENROUTER_SITE_URL || "http://localhost:3000").trim(),
-        "X-Title": "Guardian AI",
-      },
-      body: JSON.stringify({
-        model: sttModel,
-        temperature: 0,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: "Chép lại chính xác nội dung cuộc gọi tiếng Việt, chỉ trả về văn bản thuần, không thêm lời bình.",
-              },
-              {
-                type: "input_audio",
-                input_audio: {
-                  data: buffer.toString("base64"),
-                  format,
-                },
-              },
-            ],
-          },
-        ],
-      }),
-    },
-    AUDIO_TIMEOUT_MS,
-    apiKey
-  );
-
-  if (res.status === 400 || res.status === 404 || res.status === 422) {
-    const errText = await res.text().catch(() => "");
-    throw new LLMError(
-      sanitizeMessage(`UNSUPPORTED_AUDIO: OpenRouter (${sttModel}) không hỗ trợ âm thanh (${res.status}): ${errText.slice(0, 160)}`, apiKey),
-      "UNSUPPORTED_AUDIO",
-      400
-    );
-  }
-
-  if (res.status === 429) {
-    const errText = await res.text().catch(() => "");
-    throw new LLMError(
-      sanitizeMessage(`OpenRouter STT bị giới hạn tốc độ (429): ${errText.slice(0, 160)}`, apiKey),
-      "RATE_LIMIT",
-      429
-    );
-  }
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new LLMError(
-      sanitizeMessage(`OpenRouter STT lỗi (${res.status}): ${errText.slice(0, 200)}`, apiKey),
-      "PROVIDER_ERROR",
-      res.status
-    );
-  }
-
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const transcript = (data.choices?.[0]?.message?.content ?? "").trim();
-  if (!transcript) {
-    throw new LLMError("Không nhận diện được lời nói từ tệp âm thanh.", "EMPTY_RESPONSE");
-  }
-  return transcript;
-}
-
 async function openAICompatTranscribe(
   provider: "openai" | "groq",
   buffer: Buffer,
@@ -573,9 +593,17 @@ async function openAICompatTranscribe(
   }
 
   const baseMime = normalizeMime(mime) || "audio/mp3";
-  const ext = MIME_TO_EXT[baseMime] || "mp3";
+  if (provider === "groq" && !SUPPORTED_GROQ_AUDIO_MIMES[baseMime]) {
+    throw new LLMError(
+      `UNSUPPORTED_AUDIO: Định dạng âm thanh "${mime || "không rõ"}" không được Groq STT hỗ trợ. Hỗ trợ: flac, mp3, mp4, mpeg, m4a, ogg, wav, webm.`,
+      "UNSUPPORTED_AUDIO",
+      400
+    );
+  }
+
+  const ext = (provider === "groq" ? SUPPORTED_GROQ_AUDIO_MIMES[baseMime] : MIME_TO_EXT[baseMime]) || "mp3";
   const baseUrl = provider === "groq" ? "https://api.groq.com/openai/v1" : "https://api.openai.com/v1";
-  const sttModel = provider === "groq" ? "whisper-large-v3" : "whisper-1";
+  const sttModel = getSTTModel(provider);
 
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(buffer)], { type: baseMime }), `audio.${ext}`);
@@ -612,13 +640,44 @@ async function openAICompatTranscribe(
   return transcript;
 }
 
+export async function transcribeWithMeta(
+  buffer: Buffer,
+  mime: string
+): Promise<{ transcript: string; provider: LLMProvider; model: string }> {
+  const chain = getSTTProviderChain().filter((p) => hasProviderKey(p));
+  if (chain.length === 0) {
+    throw new LLMError("Chưa cấu hình API key cho bất kỳ STT provider nào.", "NOT_CONFIGURED");
+  }
+
+  let lastError: unknown;
+  for (let i = 0; i < chain.length; i++) {
+    const provider = chain[i];
+    const model = getSTTModel(provider);
+    const started = Date.now();
+    try {
+      const transcript =
+        provider === "gemini"
+          ? await geminiTranscribe(buffer, mime)
+          : await openAICompatTranscribe(provider as "openai" | "groq", buffer, mime);
+      console.info("[llm.transcribe]", { provider, model, ms: Date.now() - started });
+      return { transcript, provider, model };
+    } catch (err) {
+      lastError = err;
+      const code = err instanceof LLMError ? err.code : "UNKNOWN";
+      console.warn("[llm.transcribe] provider failed:", {
+        provider,
+        model,
+        code,
+        ms: Date.now() - started,
+        hasNext: i < chain.length - 1,
+      });
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new LLMError("Tất cả STT provider đều thất bại.", "PROVIDER_ERROR");
+}
+
 export async function transcribe(buffer: Buffer, mime: string): Promise<string> {
-  const provider = getProvider();
-  if (provider === "gemini") {
-    return geminiTranscribe(buffer, mime);
-  }
-  if (provider === "openrouter") {
-    return openRouterTranscribe(buffer, mime);
-  }
-  return openAICompatTranscribe(provider, buffer, mime);
+  const res = await transcribeWithMeta(buffer, mime);
+  return res.transcript;
 }

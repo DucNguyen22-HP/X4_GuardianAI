@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "id": "HOLDOUT-SCAM-01",
+  "title": "Giả điện lực dọa cắt điện",
+  "scenario_type": "scam",
+  "category": "fake_utility_cutoff",
+  "language": "vi-VN",
+  "source_modality": ["voice"],
+  "spoken_script": "Người gọi: Alo, tôi gọi từ phòng thu nợ điện lực khu vực. Hệ thống báo hóa đơn tiền điện tháng này của gia đình bác vẫn chưa thanh toán nên hai tiếng nữa sẽ tự động cắt điện toàn bộ nhà. Để tránh bị cắt điện ngay hôm nay, bác chuyển tạm một triệu tám trăm nghìn đồng vào số tài khoản cá nhân của nhân viên trực tổng đài để tôi gạch nợ gấp, tuyệt đối đừng gọi ra ngoài kẻo trễ giờ khóa công tơ.",
+  "expected_risk_level": "HIGH",
+  "expected_scam_type": "Khác",
+  "expected_action": "review"
+}

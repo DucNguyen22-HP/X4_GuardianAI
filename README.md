@@ -19,8 +19,17 @@ Không có Supabase vẫn chạy được (dữ liệu trong bộ nhớ tạm, m
 
 ## Công nghệ
 - Next.js 14, TypeScript, Supabase (Postgres, Realtime, pgvector).
-- **Tầng AI (STT & phân tích kịch bản)**: mặc định dùng **Gemini** (`gemini-2.5-flash` qua Google Generative Language API cho cả chuyển giọng nói thành văn bản và chấm điểm 4 tín hiệu thao túng tâm lý). Có thể chuyển đổi provider qua biến môi trường `LLM_PROVIDER`: **OpenRouter** (`baidu/ernie-5.5-flash-preview:free` mặc định cho dev, hoặc `google/gemini-2.5-flash` khi có credit; STT dùng `input_audio` nếu model hỗ trợ), **OpenAI** (`gpt-4o-mini` + `whisper-1`) hoặc **Groq** (`llama-3.3-70b-versatile` + `whisper-large-v3`).
+- **Tầng AI (STT & phân tích kịch bản)**: Hỗ trợ tách riêng provider cho Chat (`LLM_PROVIDER`, chuỗi dự phòng `LLM_PROVIDER_CHAIN`) và STT (`STT_PROVIDER`, chuỗi dự phòng `STT_PROVIDER_CHAIN` mặc định `groq,gemini`).
+  - **Groq** (khuyến nghị): Chat dùng `openai/gpt-oss-120b` (ghi đè qua `GROQ_MODEL`), STT dùng `whisper-large-v3` (ghi đè qua `GROQ_STT_MODEL`, hỗ trợ `mp3`, `wav`, `ogg`, `flac`, `m4a`, `mp4`, `webm`).
+  - **Gemini**: `gemini-2.5-flash` (`GEMINI_MODEL`) cho cả chat và inline audio STT (`mp3`, `wav`, `ogg`, `flac`, `aac`).
+  - **OpenRouter** (`OPENROUTER_MODEL`) và **OpenAI** (`gpt-4o-mini` + `whisper-1`).
 - *Lưu ý*: Bản miễn phí của Gemini API và các model `:free` trên OpenRouter có giới hạn tốc độ (rate limit) và nhà cung cấp model miễn phí có thể lưu prompt/dữ liệu để cải thiện dịch vụ — không gửi thông tin cá nhân thật khi chạy bản `:free`, và cần giãn cách giữa các request khi đánh giá hàng loạt.
+
+## Đánh giá Tầng 2 (`/api/analyze` & STT)
+- **Ngày đo**: 2026-12-02 | **Provider chính**: `groq` | **Chat Model**: `openai/gpt-oss-120b` | **STT Model**: `whisper-large-v3`
+- **STT (`scripts/eval-stt.mjs`, 10 file `data/audio/*.mp3`)**: Thành công `10/10`, WER trung bình **`3.2%`**, độ trễ trung bình (STT + Analyze) `6300 ms` (chi tiết trong [docs/eval-stt.md](docs/eval-stt.md)).
+- **Bộ chỉnh (`data/scenarios`, 10 kịch bản)**: Tỷ lệ phát hiện `scam >= 70` tăng từ `0/8 (0.0%)` (baseline) lên **`6/8 (75.0%)`**, báo nhầm `0/2 (0.0%)`, `scam_type` đúng `10/10 (100.0%)` (chi tiết trong [docs/eval-results.md](docs/eval-results.md) và công thức trong [docs/scoring.md](docs/scoring.md)).
+- **Bộ giữ lại (`data/holdout`, 6 kịch bản mới, đo 1 lần)**: Tỷ lệ phát hiện **`3/4 (75.0%)`**, báo nhầm **`0/2 (0.0%)`**, `scam_type` đúng `5/6 (83.3%)`, độ trễ trung bình `5273 ms`.
 
 ## Tài sản có sẵn / thư viện / công cụ AI (khai báo)
 - Thư viện OSS: next, react, @supabase/supabase-js

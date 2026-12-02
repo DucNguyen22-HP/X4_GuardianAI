@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "id": "HOLDOUT-SCAM-02",
+  "title": "Vay online đóng phí giải ngân",
+  "scenario_type": "scam",
+  "category": "advance_fee_loan",
+  "language": "vi-VN",
+  "source_modality": ["sms", "voice"],
+  "spoken_script": "Chúc mừng hồ sơ vay tiêu dùng 50 triệu đồng của anh/chị đã được duyệt giải ngân trong ngày. Tuy nhiên hệ thống ghi nhận sai một ký tự số tài khoản nên khoản vay đang bị treo. Anh/chị vui lòng chuyển trước khoản phí mở khóa hồ sơ 2.500.000 đồng vào tài khoản kế toán bên em trong vòng 30 phút để nhận đủ tiền giải ngân và được hoàn lại phí ngay sau đó.",
+  "expected_risk_level": "HIGH",
+  "expected_scam_type": "Khác",
+  "expected_action": "review"
+}

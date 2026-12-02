@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AnalyzeRequest, AnalyzeResponse } from "@/lib/types";
-import { chatJSON, LLMError, transcribe } from "@/lib/llm";
+import { chatJSONWithMeta, LLMError, transcribe } from "@/lib/llm";
 import { saveTransactionAnalysis } from "@/lib/transactions";
 import { ANALYZE_RESPONSE_SCHEMA, ANALYZE_SYSTEM_PROMPT, SCAM_TYPES } from "@/prompts/analyze";
 
@@ -146,7 +146,7 @@ export async function POST(req: Request) {
       transcript = transcript.slice(0, MAX_TRANSCRIPT_CHARS);
     }
 
-    const llmResult = await chatJSON<RawLLMAnalyzeResult>(
+    const { data: llmResult, provider } = await chatJSONWithMeta<RawLLMAnalyzeResult>(
       ANALYZE_SYSTEM_PROMPT,
       transcript,
       ANALYZE_RESPONSE_SCHEMA
@@ -158,9 +158,17 @@ export async function POST(req: Request) {
       isolation: clampSignal(llmResult.signals?.isolation),
       transfer_demand: clampSignal(llmResult.signals?.transfer_demand),
     };
-    const risk_score = signals.urgency + signals.legal_threat + signals.isolation + signals.transfer_demand;
+    const rawRiskScore = signals.urgency + signals.legal_threat + signals.isolation + signals.transfer_demand;
     const evidence_quotes = filterEvidenceQuotes(llmResult.evidence_quotes, transcript);
-    const scam_type = normalizeScamType(llmResult.scam_type, risk_score);
+    const scam_type = normalizeScamType(llmResult.scam_type, rawRiskScore);
+
+    // Quy tắc sàn rủi ro: nếu đã nhận diện là kịch bản lừa đảo, có yêu cầu chuyển tiền/OTP rõ ràng (>= 15)
+    // kèm ít nhất một tín hiệu thao túng khác (>= 10), điểm rủi ro tối thiểu là 70 để kích hoạt can thiệp.
+    const hasOtherSignal = signals.urgency >= 10 || signals.legal_threat >= 10 || signals.isolation >= 10;
+    const risk_score =
+      scam_type !== "Không lừa đảo" && signals.transfer_demand >= 15 && hasOtherSignal
+        ? Math.max(rawRiskScore, 70)
+        : rawRiskScore;
 
     const res: AnalyzeResponse = {
       transcript,
@@ -168,6 +176,7 @@ export async function POST(req: Request) {
       signals,
       evidence_quotes,
       scam_type,
+      provider,
     };
 
     if (typeof body.transaction_id === "string" && body.transaction_id.trim()) {

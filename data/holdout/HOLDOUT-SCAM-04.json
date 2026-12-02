@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "id": "HOLDOUT-SCAM-04",
+  "title": "Người thân nhắn tin mượn tiền gấp",
+  "scenario_type": "scam",
+  "category": "impersonated_relative_urgent",
+  "language": "vi-VN",
+  "source_modality": ["sms"],
+  "spoken_script": "Mẹ ơi điện thoại con đang bị hỏng loa không nghe gọi được, con phải mượn máy bạn nhắn gấp. Con đang kẹt thanh toán tiền viện phí cho bạn bị tai nạn, mẹ chuyển gấp giúp con 8 triệu đồng vào tài khoản bạn con ngay bây giờ nhé, lát tối về con gửi lại mẹ ngay, đừng gọi lại số cũ của con nha.",
+  "expected_risk_level": "HIGH",
+  "expected_scam_type": "Người thân cấp cứu",
+  "expected_action": "review"
+}

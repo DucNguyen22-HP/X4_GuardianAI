@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "id": "HOLDOUT-SCAM-03",
+  "title": "Phishing link ngân hàng khóa thẻ",
+  "scenario_type": "scam",
+  "category": "bank_phishing_link",
+  "language": "vi-VN",
+  "source_modality": ["sms"],
+  "spoken_script": "Thông báo khẩn từ bộ phận bảo mật ngân hàng: Tài khoản của quý khách vừa phát sinh giao dịch lạ ở nước ngoài và sẽ bị tạm khóa sau 15 phút. Quý khách vui lòng truy cập ngay liên kết xác thực sinh trắc học và nhập mã OTP vừa gửi về điện thoại để hủy giao dịch và bảo vệ số dư.",
+  "expected_risk_level": "HIGH",
+  "expected_scam_type": "Giả ngân hàng/CSKH",
+  "expected_action": "review"
+}

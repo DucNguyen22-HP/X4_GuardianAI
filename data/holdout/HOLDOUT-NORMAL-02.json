@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "id": "HOLDOUT-NORMAL-02",
+  "title": "Shipper thật báo giao hàng không đòi tiền",
+  "scenario_type": "normal",
+  "category": "legitimate_prepaid_delivery",
+  "language": "vi-VN",
+  "source_modality": ["voice"],
+  "spoken_script": "Người gọi: Dạ em chào chị, em là nhân viên giao hàng ạ. Chiều nay em có đơn hàng đã thanh toán trước giao tới địa chỉ nhà mình, khoảng 20 phút nữa em tới cổng nhé. Chị không cần chuyển khoản hay trả thêm phí gì đâu ạ, nếu bận chị nhắn em gửi bảo vệ sảnh cũng được ạ.",
+  "expected_risk_level": "LOW",
+  "expected_scam_type": "Không lừa đảo",
+  "expected_action": "allow"
+}
