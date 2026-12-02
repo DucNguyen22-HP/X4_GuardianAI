@@ -239,7 +239,7 @@ Tác tử hỏi phản biện (Cognitive Friction Agent) đa vòng với ngườ
 - **Không gửi `answer`**: nếu chưa có câu hỏi nào thì sinh câu đầu tiên và lưu `{ q, a: null }`; nếu đang có câu hỏi chưa trả lời (`a: null`) thì trả lại đúng câu đó (chống bấm hai lần).
 - **Có `answer`** (giới hạn 500 ký tự): điền vào câu hỏi gần nhất có `a: null`, rồi sinh câu tiếp theo hoặc kết thúc. Tối đa 3 vòng hỏi cứng. Nếu người dùng trả lời không chắc/không biết, tác tử hỏi lại một câu Có/Không đơn giản.
 - Khi `done: true`: tính `final_risk` (0–100) và lưu vào DB; **không tự đổi `status`** (Giám hộ quyết định). Gọi lại sau khi đã `done` sẽ trả về `done: true` cùng `final_risk` đã lưu.
-- Nếu LLM lỗi hoặc quá 15 giây: dùng 3 câu hỏi cố định tiếng Việt và `final_risk` dựa trên `risk_score` hiện có (mặc định `60` nếu chưa phân tích), kèm `fallback: true`.
+- Nếu LLM lỗi hoặc quá 12 giây: dùng 3 câu hỏi cố định tiếng Việt và `final_risk` dựa trên `risk_score` hiện có (mặc định `60` nếu chưa phân tích), kèm `fallback: true`.
 
 **Request (`VerifyRequest`):**
 ```json
@@ -417,7 +417,7 @@ Lấy thông tin ví giả lập và tối đa 10 giao dịch gần nhất từ 
 Trả hồ sơ đã lưu (`400` nếu thiếu `transaction_id`, `404` nếu chưa có hồ sơ).
 
 #### `POST /api/dossier`
-Chỉ chấp nhận `{ "transaction_id": "..." }` (`400` nếu thiếu hoặc sai định dạng, `404` nếu không thấy giao dịch, `409` nếu giao dịch chưa ở trạng thái `"blocked"`). Tạo hồ sơ idempotent (nếu đã có sẽ trả lại bản cũ) và thêm STK/SĐT vào `blacklist` với `source: "community"`.
+Chỉ chấp nhận `{ "transaction_id": "..." }` (`400` nếu thiếu hoặc sai định dạng, `404` nếu không thấy giao dịch, `409` nếu giao dịch chưa ở trạng thái `"blocked"`). Tạo hồ sơ idempotent (nếu đã có sẽ trả lại bản cũ) và thêm STK/SĐT vào `blacklist` với `source: "community"`. Hồ sơ trả về ngay với `summary` mẫu (`summary_source: "template"`) và được nâng cấp `summary` bằng AI ở nền (`summary_source: "ai"`, tối đa 6 giây).
 
 **Request (`DossierRequest`):**
 ```json
@@ -432,6 +432,7 @@ Chỉ chấp nhận `{ "transaction_id": "..." }` (`400` nếu thiếu hoặc sa
   "transaction_id": "0a85fe07-f987-4db3-aec9-52a3b58047a3",
   "risk_score": 92,
   "summary": "Giao dịch chuyển 18.000.000 VND tới tài khoản 1234567890 đã bị Giám hộ chặn...",
+  "summary_source": "template",
   "entities": {
     "account": "1234567890",
     "phone": "0901234567",

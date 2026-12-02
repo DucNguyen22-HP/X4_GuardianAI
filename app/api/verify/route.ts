@@ -9,7 +9,7 @@ export const maxDuration = 60;
 
 const MAX_ROUNDS = 3;
 const MAX_ANSWER_CHARS = 500;
-const VERIFY_LLM_TIMEOUT_MS = 15_000;
+const VERIFY_LLM_TIMEOUT_MS = 12_000;
 
 const FALLBACK_QUESTIONS = [
   "Người gọi có yêu cầu bạn giữ bí mật, không nói với người thân không?",
@@ -63,7 +63,11 @@ async function callVerifyLLMWithTimeout(
 
   try {
     return await Promise.race([
-      chatJSON<RawLLMVerifyResult>(VERIFY_SYSTEM_PROMPT, userPrompt, VERIFY_RESPONSE_SCHEMA),
+      chatJSON<RawLLMVerifyResult>(VERIFY_SYSTEM_PROMPT, userPrompt, VERIFY_RESPONSE_SCHEMA, {
+        retries: 1,
+        timeoutMs: VERIFY_LLM_TIMEOUT_MS,
+        noRateLimitWait: true,
+      }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("VERIFY_LLM_TIMEOUT")), VERIFY_LLM_TIMEOUT_MS);
       }),

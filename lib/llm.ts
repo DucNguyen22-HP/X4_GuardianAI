@@ -9,6 +9,12 @@ export interface JSONSchemaProperty {
   required?: string[];
 }
 
+export interface ChatJSONOptions {
+  retries?: number;
+  timeoutMs?: number;
+  noRateLimitWait?: boolean;
+}
+
 export class LLMError extends Error {
   code?: string;
   status?: number;
@@ -93,11 +99,14 @@ async function fetchWithTimeoutAndRetry(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-  apiKeyToRedact: string
+  apiKeyToRedact: string,
+  options?: { retries?: number; noRateLimitWait?: boolean }
 ): Promise<Response> {
   let lastError: unknown;
+  const maxRetries = Math.max(0, options?.retries ?? 1);
+  const noRateLimitWait = Boolean(options?.noRateLimitWait);
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -105,7 +114,11 @@ async function fetchWithTimeoutAndRetry(
       const res = await fetch(url, { ...init, signal: controller.signal });
       clearTimeout(timer);
 
-      if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+      if (res.status === 429 && noRateLimitWait) {
+        return res;
+      }
+
+      if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
         const retryAfterSec = Number(res.headers.get("retry-after") || "0");
         const delay = res.status === 429
           ? Math.min(Math.max(retryAfterSec * 1000, RATE_LIMIT_DELAY_MS), 10_000)
@@ -117,7 +130,7 @@ async function fetchWithTimeoutAndRetry(
     } catch (err) {
       clearTimeout(timer);
       lastError = err;
-      if (attempt === 0) {
+      if (attempt < maxRetries) {
         await sleep(RETRY_DELAY_MS);
         continue;
       }
@@ -181,7 +194,8 @@ function extractJSON<T>(rawText: string): T {
 async function geminiChatJSON<T>(
   system: string,
   user: string,
-  responseSchema?: JSONSchemaProperty
+  responseSchema?: JSONSchemaProperty,
+  options?: ChatJSONOptions
 ): Promise<T> {
   const apiKey = getApiKey("gemini");
   if (!apiKey) {
@@ -189,6 +203,8 @@ async function geminiChatJSON<T>(
   }
   const model = getModel();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const timeoutMs = options?.timeoutMs ?? CHAT_TIMEOUT_MS;
+  const fetchOpts = { retries: options?.retries, noRateLimitWait: options?.noRateLimitWait };
 
   const buildBody = (includeThinkingConfig: boolean, includeSchema: boolean) => {
     const generationConfig: Record<string, unknown> = {
@@ -218,8 +234,9 @@ async function geminiChatJSON<T>(
       },
       body: buildBody(true, Boolean(responseSchema)),
     },
-    CHAT_TIMEOUT_MS,
-    apiKey
+    timeoutMs,
+    apiKey,
+    fetchOpts
   );
 
   if (res.status === 400) {
@@ -233,8 +250,9 @@ async function geminiChatJSON<T>(
         },
         body: buildBody(false, false),
       },
-      CHAT_TIMEOUT_MS,
-      apiKey
+      timeoutMs,
+      apiKey,
+      fetchOpts
     );
   }
 
@@ -261,12 +279,15 @@ async function geminiChatJSON<T>(
 async function openAICompatChatJSON<T>(
   provider: "openai" | "groq" | "openrouter",
   system: string,
-  user: string
+  user: string,
+  options?: ChatJSONOptions
 ): Promise<T> {
   const apiKey = getApiKey(provider);
   if (!apiKey) {
     throw new LLMError(`Chưa cấu hình API key cho ${provider}.`, "NOT_CONFIGURED");
   }
+  const timeoutMs = options?.timeoutMs ?? CHAT_TIMEOUT_MS;
+  const fetchOpts = { retries: options?.retries, noRateLimitWait: options?.noRateLimitWait };
 
   const baseUrl =
     provider === "groq"
@@ -301,8 +322,9 @@ async function openAICompatChatJSON<T>(
     let res = await fetchWithTimeoutAndRetry(
       `${baseUrl}/chat/completions`,
       { method: "POST", headers, body: JSON.stringify(bodyObj) },
-      CHAT_TIMEOUT_MS,
-      apiKey
+      timeoutMs,
+      apiKey,
+      fetchOpts
     );
 
     // Nếu model không hỗ trợ response_format json_object, thử bỏ tham số đó
@@ -311,8 +333,9 @@ async function openAICompatChatJSON<T>(
       res = await fetchWithTimeoutAndRetry(
         `${baseUrl}/chat/completions`,
         { method: "POST", headers, body: JSON.stringify(bodyObj) },
-        CHAT_TIMEOUT_MS,
-        apiKey
+        timeoutMs,
+        apiKey,
+        fetchOpts
       );
     }
 
@@ -347,7 +370,10 @@ async function openAICompatChatJSON<T>(
   const raw1 = await callOnce(true);
   try {
     return extractJSON<T>(raw1);
-  } catch {
+  } catch (err) {
+    if ((options?.retries ?? 1) <= 0) {
+      throw err;
+    }
     // Retry 1 lần nếu parse JSON lỗi
     const raw2 = await callOnce(true, "CHỈ trả về đúng một đối tượng JSON hợp lệ, không kèm văn bản hay markdown.");
     return extractJSON<T>(raw2);
@@ -357,13 +383,14 @@ async function openAICompatChatJSON<T>(
 export async function chatJSON<T = unknown>(
   system: string,
   user: string,
-  responseSchema?: JSONSchemaProperty
+  responseSchema?: JSONSchemaProperty,
+  options?: ChatJSONOptions
 ): Promise<T> {
   const provider = getProvider();
   if (provider === "gemini") {
-    return geminiChatJSON<T>(system, user, responseSchema);
+    return geminiChatJSON<T>(system, user, responseSchema, options);
   }
-  return openAICompatChatJSON<T>(provider, system, user);
+  return openAICompatChatJSON<T>(provider, system, user, options);
 }
 
 async function geminiTranscribe(buffer: Buffer, mime: string): Promise<string> {

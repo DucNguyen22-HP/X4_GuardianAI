@@ -210,8 +210,8 @@ async function runFullFlow(runNum) {
     return `count=${r.json.items.length}`;
   });
 
-  // 5. decision block -> có dossier, status blocked
-  await runStep(tag, "5. POST decision block (tạo dossier + blacklist community)", async () => {
+  // 5. decision block -> có dossier, status blocked, phản hồi nhanh < 4000ms
+  await runStep(tag, "5. POST decision block (tạo dossier + blacklist community < 4s)", async () => {
     const r = await req(`/api/transactions/${txCommunityId}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -223,7 +223,8 @@ async function runFullFlow(runNum) {
     assert(r.json?.dossier?.blacklisted === true, "blacklisted != true");
     assert(r.json?.dossier?.entities?.account === "1234567890", "entities.account sai");
     dossierId = r.json.dossier.id;
-    return `dossier_id=${dossierId}, scam_type="${r.json.dossier.scam_type}" (${r.ms}ms)`;
+    assert(r.ms < 4000, `decision block quá chậm (${r.ms}ms >= 4000ms)`);
+    return `dossier_id=${dossierId}, summary_source=${r.json.dossier.summary_source}, ${r.ms}ms`;
   });
 
   // 5b. POST /api/verify trên giao dịch đã blocked -> 409
@@ -237,14 +238,15 @@ async function runFullFlow(runNum) {
     return "HTTP 409 OK";
   });
 
-  // 6. GET /api/dossier?transaction_id=... đúng dữ liệu
-  await runStep(tag, "6. GET /api/dossier (đúng dữ liệu đã lưu)", async () => {
+  // 6. GET /api/dossier?transaction_id=... đúng dữ liệu (đợi 3.5s để quan sát summary_source nền)
+  await runStep(tag, "6. GET /api/dossier (đúng dữ liệu + summary_source sau vài giây)", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 3500));
     const r = await req(`/api/dossier?transaction_id=${txCommunityId}`);
     assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
     assert(r.json?.id === dossierId, `id=${r.json?.id} != ${dossierId}`);
     assert(r.json?.entities?.account === "1234567890", "entities.account sai");
     assert(r.json?.blacklisted === true, "blacklisted != true");
-    return `id=${r.json.id}, summary_len=${r.json.summary?.length ?? 0}`;
+    return `id=${r.json.id}, summary_source=${r.json.summary_source}, summary_len=${r.json.summary?.length ?? 0}`;
   });
 
   // 7. POST /api/dossier lần hai trả lại cùng hồ sơ (idempotent), và sai input -> 400

@@ -53,6 +53,7 @@ export interface DossierResponse {
   transaction_id?: string;
   risk_score?: number;
   summary?: string;
+  summary_source?: "template" | "ai";
   entities: { account: string; phone?: string; name?: string; amount: number };
   scam_type: string;
   evidence: string[];
