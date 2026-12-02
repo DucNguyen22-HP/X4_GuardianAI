@@ -6,6 +6,7 @@
  */
 
 const BASE_URL = (process.env.BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
+const IS_LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(BASE_URL);
 const RESET_KEY = (process.env.RESET_KEY || process.env.RESET_SECRET_KEY || "").trim();
 const EXPECT_FALLBACK = process.env.EXPECT_FALLBACK === "1";
 const SINGLE_RUN = process.env.E2E_SINGLE_RUN === "1";
@@ -239,21 +240,29 @@ async function runFullFlow(runNum) {
     return `count=${r.json.items.length}`;
   });
 
-  // 5. decision block -> có dossier, status blocked, phản hồi nhanh < 4000ms
+  // 5. decision block -> có dossier, status blocked, phản hồi nhanh < 4000ms (cảnh báo nếu local)
   await runStep(tag, "5. POST decision block (tạo dossier + blacklist community < 4s)", async () => {
     const r = await req(`/api/transactions/${txCommunityId}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ guardian_id: "guardian_a", decision: "block" }),
     });
-    assert(r.status === 200, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.transaction?.status === "blocked", `status=${r.json?.transaction?.status}`);
-    assert(Boolean(r.json?.dossier?.id), "Thiếu dossier.id");
-    assert(r.json?.dossier?.blacklisted === true, "blacklisted != true");
-    assert(r.json?.dossier?.entities?.account === "1234567890", "entities.account sai");
+    assert(r.status === 200, formatResp(r));
+    assert(r.json?.transaction?.status === "blocked", `status=${r.json?.transaction?.status}, ${formatResp(r)}`);
+    assert(Boolean(r.json?.dossier?.id), `Thiếu dossier.id, ${formatResp(r)}`);
+    assert(r.json?.dossier?.blacklisted === true, `blacklisted != true, ${formatResp(r)}`);
+    assert(r.json?.dossier?.entities?.account === "1234567890", `entities.account sai, ${formatResp(r)}`);
     dossierId = r.json.dossier.id;
-    assert(r.ms < 4000, `decision block quá chậm (${r.ms}ms >= 4000ms)`);
-    return `dossier_id=${dossierId}, summary_source=${r.json.dossier.summary_source}, ${r.ms}ms`;
+    let warn = "";
+    if (r.ms >= 4000) {
+      if (IS_LOCAL) {
+        warn = ` [WARN local: ${r.ms}ms >= 4000ms]`;
+        console.warn(`[WARN] ${tag} - 5. decision block local chậm (${r.ms}ms >= 4000ms)`);
+      } else {
+        throw new Error(`decision block quá chậm (${r.ms}ms >= 4000ms), ${formatResp(r)}`);
+      }
+    }
+    return `dossier_id=${dossierId}, summary_source=${r.json.dossier.summary_source}, ${r.ms}ms${warn}`;
   });
 
   // 5b. POST /api/verify trên giao dịch đã blocked -> 409
@@ -310,13 +319,21 @@ async function runFullFlow(runNum) {
         hour: 14,
       }),
     });
-    assert(r.status === 201, `HTTP ${r.status}: ${JSON.stringify(r.json)}`);
-    assert(r.json?.transaction?.status === "blocked", `status=${r.json?.transaction?.status}`);
-    assert(r.json?.screen?.verdict === "block", `verdict=${r.json?.screen?.verdict}`);
+    assert(r.status === 201, formatResp(r));
+    assert(r.json?.transaction?.status === "blocked", `status=${r.json?.transaction?.status}, ${formatResp(r)}`);
+    assert(r.json?.screen?.verdict === "block", `verdict=${r.json?.screen?.verdict}, ${formatResp(r)}`);
     assert(r.json?.screen?.rule_hits?.includes("BLACKLIST_ACCOUNT"), `rule_hits=${JSON.stringify(r.json?.screen?.rule_hits)}`);
     assert(r.json?.screen?.blacklist_source === "community", `source=${r.json?.screen?.blacklist_source}`);
-    assert(r.ms < 3000, `Phản hồi quá chậm (${r.ms}ms)`);
-    return `verdict=block, source=community, ${r.ms}ms`;
+    let warn = "";
+    if (r.ms >= 3000) {
+      if (IS_LOCAL) {
+        warn = ` [WARN local: ${r.ms}ms >= 3000ms]`;
+        console.warn(`[WARN] ${tag} - 8. Miễn dịch cộng đồng local chậm (${r.ms}ms >= 3000ms)`);
+      } else {
+        throw new Error(`Phản hồi quá chậm (${r.ms}ms >= 3000ms), ${formatResp(r)}`);
+      }
+    }
+    return `verdict=block, source=community, ${r.ms}ms${warn}`;
   });
 
   // 9. Kiểm tra Khối 2 & 3: giao dịch allow trừ tiền + guardian allow/409/403

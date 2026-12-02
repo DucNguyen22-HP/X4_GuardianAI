@@ -67,8 +67,14 @@ export async function GET(req: Request) {
     }
   }
 
+  const commitRaw = (process.env.VERCEL_GIT_COMMIT_SHA || "").trim();
+  const commit = commitRaw ? commitRaw.slice(0, 7) : "local";
+  const env = (process.env.VERCEL_ENV || "").trim() || "local";
+
   return NextResponse.json({
     ok: true,
+    commit,
+    env,
     provider: getProvider(),
     model: getModel(),
     stt_provider: getSTTProvider(),

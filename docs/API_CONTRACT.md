@@ -463,4 +463,4 @@ Xóa `dossiers`, `transactions`, `blacklist` có `source != "seed"`; đặt lạ
 
 ### 5.11. `GET /api/health` (**THẬT**)
 Kiểm tra cấu hình LLM/STT & Supabase (tùy chọn `?deep=1` để gọi thử chuỗi LLM và liệt kê `llm_chain`, `stt_chain`, `configured_providers` mà không lộ key).
-- **Response (`200`):** `{ "ok": true, "provider": "gemini" | "openai" | "groq" | "openrouter", "model": "...", "stt_provider": "...", "stt_model": "...", "llm_configured": boolean, "supabase": boolean, "supabase_ok": boolean, "supabase_fallback_active": boolean, "llm_ok"?: boolean, "deep_provider"?: string, "llm_chain"?: string[], "stt_chain"?: string[], "configured_providers"?: Record<string, boolean> }`.
+- **Response (`200`):** `{ "ok": true, "commit"?: string, "env"?: string, "provider": "gemini" | "openai" | "groq" | "openrouter", "model": "...", "stt_provider": "...", "stt_model": "...", "llm_configured": boolean, "supabase": boolean, "supabase_ok": boolean, "supabase_fallback_active": boolean, "llm_ok"?: boolean, "deep_provider"?: string, "deep_model"?: string, "llm_chain"?: string[], "stt_chain"?: string[], "configured_providers"?: Record<string, boolean> }`.
