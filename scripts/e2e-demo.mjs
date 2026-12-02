@@ -208,6 +208,28 @@ async function runFullFlow(runNum) {
     return `final_risk=${lastRes.final_risk}, qa=${rTx.json.qa_history.length}, fallback=${sawFallback}`;
   });
 
+  // 3c. POST /api/analyze cùng transcript 2 lần -> lần 2 phải cached: true
+  await runStep(tag, "3c. POST /api/analyze (cache hit lần 2 -> cached: true)", async () => {
+    const cacheText =
+      "Tôi là cán bộ công an điều tra. Tài khoản của bác đang liên quan đường dây rửa tiền, phải chuyển tiền ngay để xác minh và tuyệt đối không được nói với ai.";
+    const r1 = await req("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: cacheText }),
+    });
+    assert(r1.status === 200, `r1 ${formatResp(r1)}`);
+
+    const r2 = await req("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: cacheText }),
+    });
+    assert(r2.status === 200, `r2 ${formatResp(r2)}`);
+    assert(r2.json?.cached === true, `Kỳ vọng cached=true ở lần 2, nhận ${formatResp(r2)}`);
+    assert(r2.json?.risk_score === r1.json?.risk_score, "risk_score không khớp bản cache");
+    return `r1_cached=${Boolean(r1.json?.cached)} (${r1.ms}ms), r2_cached=${r2.json.cached} (${r2.ms}ms)`;
+  });
+
   // 4. guardian/pending thấy giao dịch
   await runStep(tag, "4. GET /api/guardian/pending (thấy giao dịch)", async () => {
     const r = await req("/api/guardian/pending?guardian_id=guardian_a&status=pending");

@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AnalyzeRequest, AnalyzeResponse } from "@/lib/types";
 import { chatJSONWithMeta, LLMError, transcribe } from "@/lib/llm";
+import { sb } from "@/lib/store";
 import { saveTransactionAnalysis } from "@/lib/transactions";
-import { ANALYZE_RESPONSE_SCHEMA, ANALYZE_SYSTEM_PROMPT, SCAM_TYPES } from "@/prompts/analyze";
+import { ANALYZE_PROMPT_VERSION, ANALYZE_RESPONSE_SCHEMA, ANALYZE_SYSTEM_PROMPT, SCAM_TYPES } from "@/prompts/analyze";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -84,6 +86,68 @@ async function readFallbackResponse(sampleId: string): Promise<AnalyzeResponse |
   }
 }
 
+type CachedAnalysisPayload = Pick<AnalyzeResponse, "risk_score" | "signals" | "evidence_quotes" | "scam_type">;
+
+const memCacheGlobal = globalThis as typeof globalThis & {
+  __analysisCacheMem?: Map<string, { result: CachedAnalysisPayload; provider: string }>;
+};
+memCacheGlobal.__analysisCacheMem ??= new Map();
+
+function computeCacheKey(transcript: string): string {
+  const normalized = transcript.replace(/\s+/g, " ").trim().toLowerCase();
+  return crypto.createHash("sha256").update(`${normalized}:${ANALYZE_PROMPT_VERSION}`).digest("hex");
+}
+
+async function getCachedAnalysis(
+  key: string
+): Promise<{ result: CachedAnalysisPayload; provider: string } | null> {
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from("analysis_cache")
+        .select("result, provider")
+        .eq("key", key)
+        .maybeSingle();
+      if (error) {
+        console.warn("[analysis_cache] read warning:", error.message);
+        return null;
+      }
+      if (data && data.result && typeof data.result === "object") {
+        return {
+          result: data.result as CachedAnalysisPayload,
+          provider: typeof data.provider === "string" ? data.provider : "cache",
+        };
+      }
+      return null;
+    } catch (err) {
+      console.warn("[analysis_cache] read error:", err instanceof Error ? err.message : String(err));
+      return null;
+    }
+  }
+  return memCacheGlobal.__analysisCacheMem!.get(key) ?? null;
+}
+
+async function setCachedAnalysis(
+  key: string,
+  result: CachedAnalysisPayload,
+  provider: string
+): Promise<void> {
+  if (sb) {
+    try {
+      const { error } = await sb
+        .from("analysis_cache")
+        .upsert({ key, result, provider }, { onConflict: "key" });
+      if (error) {
+        console.warn("[analysis_cache] write warning:", error.message);
+      }
+    } catch (err) {
+      console.warn("[analysis_cache] write error:", err instanceof Error ? err.message : String(err));
+    }
+    return;
+  }
+  memCacheGlobal.__analysisCacheMem!.set(key, { result, provider });
+}
+
 export async function POST(req: Request) {
   const startedAt = Date.now();
   let body: AnalyzeRequest;
@@ -146,6 +210,33 @@ export async function POST(req: Request) {
       transcript = transcript.slice(0, MAX_TRANSCRIPT_CHARS);
     }
 
+    const noCache = Boolean(body.no_cache);
+    const cacheKey = computeCacheKey(transcript);
+    if (!noCache) {
+      const cached = await getCachedAnalysis(cacheKey);
+      if (cached) {
+        const res: AnalyzeResponse = {
+          transcript,
+          risk_score: cached.result.risk_score,
+          signals: cached.result.signals,
+          evidence_quotes: cached.result.evidence_quotes,
+          scam_type: cached.result.scam_type,
+          provider: cached.provider,
+          cached: true,
+        };
+        if (typeof body.transaction_id === "string" && body.transaction_id.trim()) {
+          await saveTransactionAnalysis(body.transaction_id, res).catch(() => {});
+        }
+        console.info("[/api/analyze]", {
+          len: transcript.length,
+          ms: Date.now() - startedAt,
+          cached: true,
+          provider: cached.provider,
+        });
+        return NextResponse.json(res);
+      }
+    }
+
     const { data: llmResult, provider } = await chatJSONWithMeta<RawLLMAnalyzeResult>(
       ANALYZE_SYSTEM_PROMPT,
       transcript,
@@ -178,6 +269,12 @@ export async function POST(req: Request) {
       scam_type,
       provider,
     };
+
+    await setCachedAnalysis(
+      cacheKey,
+      { risk_score, signals, evidence_quotes, scam_type },
+      provider
+    );
 
     if (typeof body.transaction_id === "string" && body.transaction_id.trim()) {
       await saveTransactionAnalysis(body.transaction_id, res).catch(() => {});

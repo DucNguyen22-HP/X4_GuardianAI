@@ -25,6 +25,7 @@ export interface AnalyzeRequest {
   mime?: string;
   sample_id?: string;
   transaction_id?: string;
+  no_cache?: boolean;
 }
 export interface AnalyzeResponse {
   transcript: string;
@@ -33,6 +34,7 @@ export interface AnalyzeResponse {
   evidence_quotes: string[];
   scam_type: string;
   provider?: string;
+  cached?: boolean;
   mock?: boolean;
   fallback?: boolean;
 }

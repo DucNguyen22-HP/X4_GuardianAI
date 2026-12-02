@@ -81,6 +81,11 @@ function parseProvider(raw?: string): LLMProvider | null {
   return null;
 }
 
+export interface LLMTarget {
+  provider: LLMProvider;
+  model: string;
+}
+
 export function getProvider(): LLMProvider {
   return parseProvider(process.env.LLM_PROVIDER) || "gemini";
 }
@@ -89,15 +94,44 @@ export function getSTTProvider(): LLMProvider {
   return parseProvider(process.env.STT_PROVIDER) || getProvider();
 }
 
-export function getLLMProviderChain(): LLMProvider[] {
+function parseProviderTarget(raw: string): LLMTarget | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const colonIdx = trimmed.indexOf(":");
+  if (colonIdx === -1) {
+    const provider = parseProvider(trimmed);
+    return provider ? { provider, model: getModel(provider) } : null;
+  }
+  const provider = parseProvider(trimmed.slice(0, colonIdx));
+  if (!provider) return null;
+  const modelOverride = trimmed.slice(colonIdx + 1).trim();
+  return { provider, model: modelOverride || getModel(provider) };
+}
+
+export function getLLMProviderTargets(): LLMTarget[] {
   const raw = (process.env.LLM_PROVIDER_CHAIN || "").trim();
-  if (!raw) return [getProvider()];
-  const parsed = raw
-    .split(",")
-    .map((s) => parseProvider(s))
-    .filter((p): p is LLMProvider => p !== null);
-  const unique = Array.from(new Set(parsed));
-  return unique.length > 0 ? unique : [getProvider()];
+  const defaultTarget = (): LLMTarget[] => {
+    const p = getProvider();
+    return [{ provider: p, model: getModel(p) }];
+  };
+  if (!raw) return defaultTarget();
+
+  const seen = new Set<string>();
+  const targets: LLMTarget[] = [];
+  for (const part of raw.split(",")) {
+    const t = parseProviderTarget(part);
+    if (!t) continue;
+    const key = `${t.provider}:${t.model}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      targets.push(t);
+    }
+  }
+  return targets.length > 0 ? targets : defaultTarget();
+}
+
+export function getLLMProviderChain(): string[] {
+  return getLLMProviderTargets().map((t) => `${t.provider}:${t.model}`);
 }
 
 export function getSTTProviderChain(): LLMProvider[] {
@@ -152,7 +186,7 @@ export function getConfiguredProviders(): Record<LLMProvider, boolean> {
 }
 
 export function isConfigured(): boolean {
-  return getLLMProviderChain().some((p) => hasProviderKey(p));
+  return getLLMProviderTargets().some((t) => hasProviderKey(t.provider));
 }
 
 function sanitizeMessage(msg: string, key: string): string {
@@ -268,13 +302,14 @@ async function geminiChatJSON<T>(
   system: string,
   user: string,
   responseSchema?: JSONSchemaProperty,
-  options?: ChatJSONOptions
+  options?: ChatJSONOptions,
+  modelOverride?: string
 ): Promise<T> {
   const apiKey = getApiKey("gemini");
   if (!apiKey) {
     throw new LLMError("Chưa cấu hình GEMINI_API_KEY.", "NOT_CONFIGURED");
   }
-  const model = getModel("gemini");
+  const model = modelOverride || getModel("gemini");
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const timeoutMs = options?.timeoutMs ?? CHAT_TIMEOUT_MS;
   const fetchOpts = { retries: options?.retries, noRateLimitWait: options?.noRateLimitWait };
@@ -353,7 +388,8 @@ async function openAICompatChatJSON<T>(
   provider: "openai" | "groq" | "openrouter",
   system: string,
   user: string,
-  options?: ChatJSONOptions
+  options?: ChatJSONOptions,
+  modelOverride?: string
 ): Promise<T> {
   const apiKey = getApiKey(provider);
   if (!apiKey) {
@@ -368,7 +404,7 @@ async function openAICompatChatJSON<T>(
       : provider === "openrouter"
         ? "https://openrouter.ai/api/v1"
         : "https://api.openai.com/v1";
-  const model = getModel(provider);
+  const model = modelOverride || getModel(provider);
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -453,15 +489,16 @@ async function openAICompatChatJSON<T>(
 
 async function callChatProvider<T>(
   provider: LLMProvider,
+  model: string,
   system: string,
   user: string,
   responseSchema?: JSONSchemaProperty,
   options?: ChatJSONOptions
 ): Promise<T> {
   if (provider === "gemini") {
-    return geminiChatJSON<T>(system, user, responseSchema, options);
+    return geminiChatJSON<T>(system, user, responseSchema, options, model);
   }
-  return openAICompatChatJSON<T>(provider, system, user, options);
+  return openAICompatChatJSON<T>(provider, system, user, options, model);
 }
 
 export async function chatJSONWithMeta<T = unknown>(
@@ -470,18 +507,17 @@ export async function chatJSONWithMeta<T = unknown>(
   responseSchema?: JSONSchemaProperty,
   options?: ChatJSONOptions
 ): Promise<{ data: T; provider: LLMProvider; model: string }> {
-  const chain = getLLMProviderChain().filter((p) => hasProviderKey(p));
+  const chain = getLLMProviderTargets().filter((t) => hasProviderKey(t.provider));
   if (chain.length === 0) {
     throw new LLMError("Chưa cấu hình API key cho bất kỳ LLM provider nào.", "NOT_CONFIGURED");
   }
 
   let lastError: unknown;
   for (let i = 0; i < chain.length; i++) {
-    const provider = chain[i];
-    const model = getModel(provider);
+    const { provider, model } = chain[i];
     const started = Date.now();
     try {
-      const data = await callChatProvider<T>(provider, system, user, responseSchema, options);
+      const data = await callChatProvider<T>(provider, model, system, user, responseSchema, options);
       console.info("[llm.chat]", { provider, model, ms: Date.now() - started });
       return { data, provider, model };
     } catch (err) {

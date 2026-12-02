@@ -198,16 +198,18 @@ Lấy chi tiết giao dịch theo `id` từ DB (trả `404` nếu không tồn t
 ---
 
 ### 5.4. `POST /api/analyze` (**THẬT**)
-Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini STT + LLM.
+Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini/Groq STT + LLM. Kết quả AI thật được lưu vào `analysis_cache` (khóa SHA-256 theo transcript chuẩn hóa + phiên bản prompt; không cache kết quả `fallback`).
 
 **Request (`AnalyzeRequest`):**
 ```json
 {
   "transaction_id": "tx-stub-001",
-  "sample_id": "SCAM-01"
+  "sample_id": "SCAM-01",
+  "no_cache": false
 }
 ```
 - Cung cấp ít nhất 1 trong `text`, `audio_base64`, `sample_id` (thiếu cả 3 → `400`).
+- `no_cache` (optional): đặt `true` để bỏ qua `analysis_cache` và ép gọi AI thật (dùng cho benchmark).
 - Giới hạn: audio ≤ 10MB, transcript ≤ 5000 ký tự.
 - Audio hỗ trợ:
   - **Groq STT** (`whisper-large-v3` / `whisper-large-v3-turbo`): `flac`, `mp3`, `mp4`, `mpeg`, `m4a`, `ogg`, `wav`, `webm` (`audio/webm` được hỗ trợ khi dùng Groq).
@@ -227,6 +229,7 @@ Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini STT + LLM.
   "evidence_quotes": ["liên quan đường dây rửa tiền", "không được nói với ai"],
   "scam_type": "Giả danh công an",
   "provider": "groq",
+  "cached": false,
   "fallback": false
 }
 ```

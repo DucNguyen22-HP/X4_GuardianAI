@@ -65,7 +65,7 @@ async function generateAISummary(
   };
 
   const systemPrompt =
-    "Bạn là trợ lý tổng hợp hồ sơ cảnh báo lừa đảo tài chính. Hãy viết đúng 2-3 câu ngắn gọn bằng tiếng Việt tóm tắt sự việc CHỈ dựa trên dữ liệu JSON được cung cấp. Tuyệt đối không tự bịa thêm số tài khoản, số điện thoại, tên người, thời gian hay chi tiết nào không có trong dữ liệu. Trả về JSON {\"summary\": \"...\"}.";
+    "Viết 2-3 câu ngắn tiếng Việt tóm tắt hồ sơ cảnh báo lừa đảo CHỈ từ JSON cung cấp, tuyệt đối không bịa thêm chi tiết. Trả về JSON {\"summary\":\"...\"}.";
 
   try {
     const llmPromise = chatJSON<{ summary?: string }>(

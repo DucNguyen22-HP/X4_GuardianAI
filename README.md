@@ -19,7 +19,8 @@ Không có Supabase vẫn chạy được (dữ liệu trong bộ nhớ tạm, m
 
 ## Công nghệ
 - Next.js 14, TypeScript, Supabase (Postgres, Realtime, pgvector).
-- **Tầng AI (STT & phân tích kịch bản)**: Hỗ trợ tách riêng provider cho Chat (`LLM_PROVIDER`, chuỗi dự phòng `LLM_PROVIDER_CHAIN`) và STT (`STT_PROVIDER`, chuỗi dự phòng `STT_PROVIDER_CHAIN` mặc định `groq,gemini`).
+- **Tầng AI (STT & phân tích kịch bản)**: Hỗ trợ tách riêng provider cho Chat (`LLM_PROVIDER`, chuỗi dự phòng `LLM_PROVIDER_CHAIN` hỗ trợ cú pháp `"provider"` hoặc `"provider:model"`, vd `groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,openrouter`) và STT (`STT_PROVIDER`, chuỗi dự phòng `STT_PROVIDER_CHAIN` mặc định `groq,gemini`).
+  - **Cache phân tích (`analysis_cache`)**: Chỉ lưu kết quả **AI thật** cho cùng transcript đầu vào (đã chuẩn hóa khoảng trắng/chữ thường + `ANALYZE_PROMPT_VERSION`), **không** cache kết quả `fallback`; `POST /api/reset-demo` không xóa bảng cache này. Hỗ trợ `no_cache: true` để đo AI thật.
   - **Groq** (khuyến nghị): Chat dùng `openai/gpt-oss-120b` (ghi đè qua `GROQ_MODEL`), STT dùng `whisper-large-v3` (ghi đè qua `GROQ_STT_MODEL`, hỗ trợ `mp3`, `wav`, `ogg`, `flac`, `m4a`, `mp4`, `webm`).
   - **Gemini**: `gemini-2.5-flash` (`GEMINI_MODEL`) cho cả chat và inline audio STT (`mp3`, `wav`, `ogg`, `flac`, `aac`).
   - **OpenRouter** (`OPENROUTER_MODEL`) và **OpenAI** (`gpt-4o-mini` + `whisper-1`).

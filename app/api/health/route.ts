@@ -39,12 +39,13 @@ export async function GET(req: Request) {
   }
 
   const llmChain = getLLMProviderChain();
-  const sttChain = getSTTProviderChain();
+  const sttChain = getSTTProviderChain().map((p) => `${p}:${getSTTModel(p)}`);
   const configuredProviders = getConfiguredProviders();
 
   let llm_ok: boolean | undefined;
   let llm_error: string | undefined;
   let deep_provider: string | undefined;
+  let deep_model: string | undefined;
 
   if (deep) {
     if (!isConfigured()) {
@@ -58,6 +59,7 @@ export async function GET(req: Request) {
         );
         llm_ok = true;
         deep_provider = res.provider;
+        deep_model = res.model;
       } catch (err) {
         llm_ok = false;
         llm_error = err instanceof Error ? err.message : "Lỗi kết nối LLM";
@@ -80,6 +82,7 @@ export async function GET(req: Request) {
       ? {
           llm_ok,
           ...(deep_provider ? { deep_provider } : {}),
+          ...(deep_model ? { deep_model } : {}),
           ...(llm_error ? { llm_error } : {}),
           llm_chain: llmChain,
           stt_chain: sttChain,
