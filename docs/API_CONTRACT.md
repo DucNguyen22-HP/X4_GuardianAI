@@ -17,7 +17,7 @@ Kiểu TypeScript chuẩn nằm trong [`lib/types.ts`](../lib/types.ts).
 | `POST` | `/api/transactions` | **THẬT** | Tạo giao dịch mới (server tự chạy lại logic `screen`, lưu DB, trừ số dư nếu `allow`) |
 | `GET` | `/api/transactions/[id]` | **THẬT** | Lấy chi tiết/trạng thái một giao dịch từ DB |
 | `POST` | `/api/analyze` | **THẬT** | Phân tích lời nói/văn bản Tầng 2 (Gemini STT + LLM, có `fallback`) |
-| `POST` | `/api/verify` | **STUB** | Hỏi-đáp xác minh 3 vòng với người dùng (khối sau thay bằng LLM) |
+| `POST` | `/api/verify` | **THẬT** | Tác tử hỏi phản biện 3 vòng bằng LLM (có `fallback`, lưu `qa_history` & `final_risk`) |
 | `GET` | `/api/guardian/pending` | **THẬT** | Danh sách giao dịch chờ/đã xử lý cho màn hình Giám hộ (kèm `user_display_name?`) |
 | `POST` | `/api/transactions/[id]/decision` | **THẬT** | Giám hộ quyết định `block` hoặc `allow` giao dịch (trừ số dư khi `allow`) |
 | `GET` | `/api/wallet` | **THẬT** | Thông tin ví giả lập (số dư + tối đa 10 giao dịch gần nhất) |
@@ -230,31 +230,32 @@ Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini STT + LLM.
 
 ---
 
-### 5.5. `POST /api/verify` (**STUB**)
-Xác minh đa vòng với người dùng.
+### 5.5. `POST /api/verify` (**THẬT**)
+Tác tử hỏi phản biện (Cognitive Friction Agent) đa vòng với người dùng, tối đa **3 vòng** (`max_rounds: 3`).
+
+**Quy ước vòng hỏi & trạng thái:**
+- Chỉ chấp nhận giao dịch đang ở trạng thái `"pending"` (`400` nếu thiếu `transaction_id`, `404` nếu không tìm thấy giao dịch, `409` nếu `status !== "pending"`).
+- Server luôn đọc `qa_history` từ DB theo `transaction_id` (bỏ qua `history` trong body, chỉ giữ trường này để tương thích).
+- **Không gửi `answer`**: nếu chưa có câu hỏi nào thì sinh câu đầu tiên và lưu `{ q, a: null }`; nếu đang có câu hỏi chưa trả lời (`a: null`) thì trả lại đúng câu đó (chống bấm hai lần).
+- **Có `answer`** (giới hạn 500 ký tự): điền vào câu hỏi gần nhất có `a: null`, rồi sinh câu tiếp theo hoặc kết thúc. Tối đa 3 vòng hỏi cứng. Nếu người dùng trả lời không chắc/không biết, tác tử hỏi lại một câu Có/Không đơn giản.
+- Khi `done: true`: tính `final_risk` (0–100) và lưu vào DB; **không tự đổi `status`** (Giám hộ quyết định). Gọi lại sau khi đã `done` sẽ trả về `done: true` cùng `final_risk` đã lưu.
+- Nếu LLM lỗi hoặc quá 15 giây: dùng 3 câu hỏi cố định tiếng Việt và `final_risk` dựa trên `risk_score` hiện có (mặc định `60` nếu chưa phân tích), kèm `fallback: true`.
 
 **Request (`VerifyRequest`):**
 ```json
 {
-  "transaction_id": "tx-stub-001",
-  "answer": "Có, họ dặn không được nói với ai",
-  "history": [
-    {
-      "q": "Người gọi có yêu cầu bạn giữ bí mật, không nói với người thân không?",
-      "a": "Có, họ dặn không được nói với ai"
-    }
-  ]
+  "transaction_id": "0a85fe07-f987-4db3-aec9-52a3b58047a3",
+  "answer": "Có, họ dặn tuyệt đối không được nói với con cái."
 }
 ```
 
-**Response (`200`, `VerifyResponse`):**
+**Response (`200`, `VerifyResponse` — đang hỏi):**
 ```json
 {
   "done": false,
-  "next_question": "Cơ quan công an thật có yêu cầu chuyển tiền vào tài khoản cá nhân không? Bạn đã tự gọi lại số chính thức để kiểm tra chưa?",
+  "next_question": "Cơ quan công an thật có yêu cầu chuyển tiền vào tài khoản cá nhân để xác minh không? Bạn đã tự gọi lại số chính thức để kiểm tra chưa?",
   "round": 2,
-  "max_rounds": 3,
-  "mock": true
+  "max_rounds": 3
 }
 ```
 Khi hoàn tất (`done: true`):
@@ -263,8 +264,7 @@ Khi hoàn tất (`done: true`):
   "done": true,
   "final_risk": 95,
   "round": 3,
-  "max_rounds": 3,
-  "mock": true
+  "max_rounds": 3
 }
 ```
 

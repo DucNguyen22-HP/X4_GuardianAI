@@ -714,3 +714,43 @@ export async function saveTransactionAnalysis(
     });
   }
 }
+
+export async function saveTransactionVerify(
+  transactionId: string,
+  qaHistory: { q: string; a: string | null }[],
+  finalRisk?: number
+): Promise<void> {
+  const cleanId = transactionId.trim();
+  if (!cleanId) return;
+
+  const now = new Date().toISOString();
+  const updatePayload: Record<string, unknown> = {
+    qa_history: qaHistory,
+    updated_at: now,
+  };
+  if (typeof finalRisk === "number" && Number.isFinite(finalRisk)) {
+    updatePayload.final_risk = Math.max(0, Math.min(100, Math.round(finalRisk)));
+  }
+
+  if (sb) {
+    if (!UUID_RE.test(cleanId)) return;
+    const { error } = await sb
+      .from("transactions")
+      .update(updatePayload)
+      .eq("id", cleanId);
+    if (error) {
+      throw new AppError(500, `Không thể lưu lịch sử xác minh: ${error.message}`);
+    }
+    return;
+  }
+
+  const txMem = memGlobal.__txMem!.get(cleanId);
+  if (txMem) {
+    memGlobal.__txMem!.set(cleanId, {
+      ...txMem,
+      qa_history: qaHistory,
+      ...(typeof updatePayload.final_risk === "number" ? { final_risk: updatePayload.final_risk } : {}),
+      updated_at: now,
+    });
+  }
+}

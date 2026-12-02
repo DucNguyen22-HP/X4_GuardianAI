@@ -7,6 +7,8 @@
 
 const BASE_URL = (process.env.BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
 const RESET_KEY = (process.env.RESET_KEY || process.env.RESET_SECRET_KEY || "").trim();
+const EXPECT_FALLBACK = process.env.EXPECT_FALLBACK === "1";
+const SINGLE_RUN = process.env.E2E_SINGLE_RUN === "1";
 
 const results = [];
 
@@ -112,6 +114,93 @@ async function runFullFlow(runNum) {
     return `risk=${r.json.risk_score}, scam_type="${r.json.scam_type}", fallback=${usedFallback || Boolean(r.json.fallback)} (${r.ms}ms)`;
   });
 
+  // 3b. POST /api/verify (3 vòng, chống bấm 2 lần, uncertain answer, GET tx, idempotent done, 404/400)
+  await runStep(tag, "3b. POST /api/verify (3 vòng + chống bấm 2 lần + GET tx + 404)", async () => {
+    const v1 = await req("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: txCommunityId }),
+    });
+    assert(v1.status === 200, `v1 HTTP ${v1.status}: ${JSON.stringify(v1.json)}`);
+    assert(v1.json?.done === false, `v1 done=${v1.json?.done}`);
+    assert(typeof v1.json?.next_question === "string" && v1.json.next_question.length > 0, "v1 thiếu next_question");
+    assert(v1.json?.round === 1 && v1.json?.max_rounds === 3, `v1 round=${v1.json?.round}`);
+
+    const v1Dup = await req("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: txCommunityId }),
+    });
+    assert(v1Dup.status === 200, `v1Dup HTTP ${v1Dup.status}`);
+    assert(v1Dup.json?.next_question === v1.json.next_question, "Chống bấm 2 lần không trả cùng câu hỏi");
+
+    const answers = [
+      "Có, họ dặn tuyệt đối không được nói với con cái.",
+      "tôi không chắc",
+      "Chưa, tôi chưa tự gọi lại số chính thức nào cả.",
+    ];
+
+    let lastRes = v1.json;
+    let sawFallback = Boolean(v1.json.fallback);
+    for (let i = 0; i < answers.length; i++) {
+      const rAns = await req("/api/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transaction_id: txCommunityId, answer: answers[i] }),
+      });
+      assert(rAns.status === 200, `round ${i + 1} HTTP ${rAns.status}: ${JSON.stringify(rAns.json)}`);
+      if (rAns.json?.fallback) sawFallback = true;
+      lastRes = rAns.json;
+      if (lastRes.done) break;
+    }
+
+    assert(lastRes?.done === true, `Sau 3 vòng phải done=true, nhận ${JSON.stringify(lastRes)}`);
+    assert(typeof lastRes?.final_risk === "number" && lastRes.final_risk >= 0 && lastRes.final_risk <= 100, `final_risk=${lastRes?.final_risk}`);
+    if (EXPECT_FALLBACK) {
+      assert(sawFallback === true, "Kỳ vọng nhánh fallback=true nhưng không kích hoạt");
+    }
+
+    const rTx = await req(`/api/transactions/${txCommunityId}`);
+    assert(rTx.status === 200, `GET tx HTTP ${rTx.status}`);
+    assert(rTx.json?.status === "pending", `AI không được đổi status, nhận ${rTx.json?.status}`);
+    assert(Array.isArray(rTx.json?.qa_history) && rTx.json.qa_history.length === 3, `qa_history.length=${rTx.json?.qa_history?.length}, kỳ vọng 3`);
+    assert(rTx.json.qa_history.every((x) => x.q && x.a !== null), "qa_history có cặp chưa trả lời");
+    assert(typeof rTx.json?.final_risk === "number", "GET tx thiếu final_risk");
+
+    const vAfterDone = await req("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: txCommunityId }),
+    });
+    assert(vAfterDone.status === 200 && vAfterDone.json?.done === true, "Gọi lại sau done phải trả done=true");
+    assert(vAfterDone.json?.final_risk === rTx.json.final_risk, "final_risk không khớp bản đã lưu");
+
+    const v404 = await req("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: "00000000-0000-0000-0000-000000000000" }),
+    });
+    assert(v404.status === 404, `Kỳ vọng 404, nhận ${v404.status}`);
+
+    const v400 = await req("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert(v400.status === 400, `Kỳ vọng 400, nhận ${v400.status}`);
+
+    if (runNum === 1) {
+      console.log(`\n[Verify QA mẫu - ${tag}${sawFallback ? " (FALLBACK)" : ""}]:`);
+      rTx.json.qa_history.forEach((item, idx) => {
+        console.log(`  Q${idx + 1}: ${item.q}`);
+        console.log(`  A${idx + 1}: ${item.a}`);
+      });
+      console.log(`  -> final_risk=${rTx.json.final_risk}\n`);
+    }
+
+    return `final_risk=${lastRes.final_risk}, qa=${rTx.json.qa_history.length}, fallback=${sawFallback}`;
+  });
+
   // 4. guardian/pending thấy giao dịch
   await runStep(tag, "4. GET /api/guardian/pending (thấy giao dịch)", async () => {
     const r = await req("/api/guardian/pending?guardian_id=guardian_a&status=pending");
@@ -135,6 +224,17 @@ async function runFullFlow(runNum) {
     assert(r.json?.dossier?.entities?.account === "1234567890", "entities.account sai");
     dossierId = r.json.dossier.id;
     return `dossier_id=${dossierId}, scam_type="${r.json.dossier.scam_type}" (${r.ms}ms)`;
+  });
+
+  // 5b. POST /api/verify trên giao dịch đã blocked -> 409
+  await runStep(tag, "5b. POST /api/verify trên giao dịch đã blocked -> 409", async () => {
+    const r = await req("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: txCommunityId }),
+    });
+    assert(r.status === 409, `Kỳ vọng 409, nhận ${r.status}`);
+    return "HTTP 409 OK";
   });
 
   // 6. GET /api/dossier?transaction_id=... đúng dữ liệu
@@ -270,9 +370,11 @@ async function main() {
   }
 
   await runFullFlow(1);
-  await runFullFlow(2);
+  if (!SINGLE_RUN) {
+    await runFullFlow(2);
+  }
 
-  console.log("\n=== KẾT QUẢ E2E TOÀN LUỒNG (2 LẦN LIÊN TIẾP) ===");
+  console.log(`\n=== KẾT QUẢ E2E TOÀN LUỒNG (${SINGLE_RUN ? "1 LẦN" : "2 LẦN LIÊN TIẾP"}${EXPECT_FALLBACK ? " - FALLBACK" : ""}) ===`);
   console.table(results);
 
   const failed = results.filter((r) => r.status === "FAIL");
