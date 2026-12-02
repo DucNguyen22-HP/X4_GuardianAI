@@ -1,2 +1,11 @@
-import { Card, PageHeader, SecondaryButton } from "../../components/ui";
-export default function DossierPage(){return <div className="page-stack"><PageHeader eyebrow="Crime Dossier" title="Evidence files" description="Structured evidence for suspicious activity."/><Card><h2>No dossier available</h2><p className="muted">This transaction does not have an evidence file yet.</p><div className="spacer"><SecondaryButton href="/intervention">Back to intervention</SecondaryButton></div></Card></div>}
+import { Suspense } from "react";
+import Dossier from "./dossier";
+import { LoadingState, PageHeader } from "../../components/ui";
+
+function DossierFallback() {
+  return <div className="page-stack"><PageHeader eyebrow="Crime Dossier" title="Evidence files" description="Structured evidence for suspicious activity." /><LoadingState label="Loading dossier…" /></div>;
+}
+
+export default function DossierPage() {
+  return <Suspense fallback={<DossierFallback />}><Dossier /></Suspense>;
+}

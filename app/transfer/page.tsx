@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import type { ScreenRequest, ScreenResponse } from "../../lib/types";
+import type { ApiErrorResponse, CreateTransactionRequest, ScreenRequest, ScreenResponse, Transaction } from "../../lib/types";
 import { Card, ErrorState, LoadingState, PageHeader, PrimaryButton, SecondaryButton, StatusBadge } from "../../components/ui";
 
 const ruleLabels: Record<string, string> = {
@@ -19,7 +19,8 @@ export default function TransferPage() {
   const [result, setResult] = useState<ScreenResponse | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [transaction, setTransaction] = useState<Transaction | null>(null);
 
   const update = (field: keyof typeof form, value: string) => setForm((current) => ({ ...current, [field]: value }));
 
@@ -27,7 +28,7 @@ export default function TransferPage() {
     event.preventDefault();
     setError("");
     setResult(null);
-    setConfirmed(false);
+    setTransaction(null);
     const amount = Number(form.amount.replace(/[^0-9]/g, ""));
     if (!form.account.trim() || !amount || amount <= 0) {
       setError("Enter a recipient account and an amount greater than 0.");
@@ -44,7 +45,7 @@ export default function TransferPage() {
     setLoading(true);
     try {
       const response = await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
-      const data = await response.json().catch(() => null) as (ScreenResponse & { error?: string }) | null;
+      const data = await response.json().catch(() => null) as (ScreenResponse & ApiErrorResponse) | null;
       if (!response.ok || !data || !data.verdict) throw new Error(data?.error || "Safety check failed. Try again.");
       setResult(data);
     } catch (requestError) {
@@ -52,6 +53,21 @@ export default function TransferPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function createTransfer() {
+    if (!result || creating) return;
+    setError(""); setCreating(true);
+    const amount = Number(form.amount.replace(/[^0-9]/g, ""));
+    const request: CreateTransactionRequest = { user_id: "user_a", recipient_account: form.account.trim(), recipient_name: form.name.trim() || undefined, recipient_phone: form.phone.trim() || undefined, amount, note: form.note.trim() || undefined };
+    try {
+      const response = await fetch("/api/transactions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
+      const data = await response.json().catch(() => null) as { transaction?: Transaction; error?: string } | null;
+      if (!response.ok || !data?.transaction) throw new Error(data?.error || "Transfer could not be submitted. Try again.");
+      setTransaction(data.transaction);
+      if (data.transaction.status === "pending") window.location.assign(`/intervention?transaction_id=${encodeURIComponent(data.transaction.id)}`);
+    } catch (requestError) { setError(requestError instanceof Error ? requestError.message : "Transfer could not be submitted."); }
+    finally { setCreating(false); }
   }
 
   return <div className="page-stack">
@@ -81,16 +97,16 @@ export default function TransferPage() {
         {loading && <LoadingState label="Checking transfer safety…" />}
         {!loading && !result && !error && <div className="safety-placeholder">Protection check<br /><strong>Not started</strong></div>}
         {!loading && error && <ErrorState title="Safety check unavailable" description={error} />}
-        {!loading && result && <ScreeningResult result={result} form={form} confirmed={confirmed} onConfirm={() => setConfirmed(true)} />}
+        {!loading && result && <ScreeningResult result={result} form={form} transaction={transaction} creating={creating} onConfirm={() => void createTransfer()} />}
         {!loading && !result && <SecondaryButton href="/">Back to wallet</SecondaryButton>}
       </Card>
     </div>
   </div>;
 }
 
-function ScreeningResult({ result, form, confirmed, onConfirm }: { result: ScreenResponse; form: { account: string; amount: string }; confirmed: boolean; onConfirm: () => void }) {
+function ScreeningResult({ result, form, transaction, creating, onConfirm }: { result: ScreenResponse; form: { account: string; amount: string }; transaction: Transaction | null; creating: boolean; onConfirm: () => void }) {
   const amount = Number(form.amount.replace(/[^0-9]/g, ""));
-  if (result.verdict === "allow") return <div className="screening-result"><div className="result-heading"><h3>Screening passed</h3><StatusBadge status="Safe" /></div><p className="muted">No immediate risk was found.</p><div className="transfer-summary"><span>Recipient<strong>{form.account}</strong></span><span>Amount<strong>{formatVnd(amount)}</strong></span></div>{confirmed ? <p className="success-message">Demo confirmation complete. No real money has been transferred.</p> : <><p className="muted demo-note">This is a demo confirmation only. No real money will be transferred.</p><PrimaryButton onClick={onConfirm}>Confirm demo transfer</PrimaryButton></>}</div>;
+  if (result.verdict === "allow") return <div className="screening-result"><div className="result-heading"><h3>{transaction?.status === "completed" ? "Transfer completed" : "Screening passed"}</h3><StatusBadge status={transaction?.status === "completed" ? "Completed" : "Safe"} /></div><p className="muted">No immediate risk was found.</p><div className="transfer-summary"><span>Recipient<strong>{form.account}</strong></span><span>Amount<strong>{formatVnd(amount)}</strong></span></div>{transaction?.status === "completed" ? <p className="success-message">Transfer submitted successfully.</p> : <PrimaryButton onClick={onConfirm} disabled={creating}>{creating ? "Submitting…" : "Confirm transfer"}</PrimaryButton>}</div>;
   const blocked = result.verdict === "block";
-  return <div className={`screening-result ${blocked ? "blocked-result" : "review-result"}`}><div className="result-heading"><h3>{blocked ? "Transfer blocked" : "Review required"}</h3><StatusBadge status={blocked ? "Blocked" : "Review"} /></div><p>{blocked ? "Guardian AI stopped this transfer for your protection." : "Please review this transfer before continuing."}</p><ul className="reason-list">{result.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>{result.rule_hits.length > 0 && <div><p className="card-label">Risk signals</p><ul className="reason-list">{result.rule_hits.map((hit) => <li key={hit}>{ruleLabels[hit] || hit}</li>)}</ul></div>}{result.blacklist_source && <p className="muted">Report source: {result.blacklist_source}</p>}{!blocked && <PrimaryButton href="/intervention">Review with AI</PrimaryButton>}</div>;
+  return <div className={`screening-result ${blocked ? "blocked-result" : "review-result"}`}><div className="result-heading"><h3>{transaction?.status === "blocked" || blocked ? "Transfer blocked" : "Review required"}</h3><StatusBadge status={transaction?.status === "blocked" || blocked ? "Blocked" : "Review"} /></div><p>{transaction?.status === "blocked" || blocked ? "Guardian AI stopped this transfer for your protection." : "Please review this transfer before continuing."}</p><ul className="reason-list">{result.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>{result.rule_hits.length > 0 && <div><p className="card-label">Risk signals</p><ul className="reason-list">{result.rule_hits.map((hit) => <li key={hit}>{ruleLabels[hit] || hit}</li>)}</ul></div>}{result.blacklist_source && <p className="muted">Report source: {result.blacklist_source}</p>}{blocked ? <PrimaryButton onClick={onConfirm} disabled={creating || Boolean(transaction)}>{creating ? "Submitting…" : transaction ? "Transfer blocked" : "Submit transfer"}</PrimaryButton> : <PrimaryButton onClick={onConfirm} disabled={creating}>{creating ? "Submitting…" : "Verify with AI"}</PrimaryButton>}</div>;
 }

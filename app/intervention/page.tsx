@@ -1,2 +1,11 @@
-import { Card, PageHeader, StatusBadge } from "../../components/ui";
-export default function InterventionPage(){return <div className="page-stack"><PageHeader eyebrow="AI Protection" title="AI Intervention" description="Review activity Guardian AI paused for your protection."/><Card><div className="card-heading"><div><h2>No active intervention</h2><p className="muted">You have no transaction requiring review.</p></div><StatusBadge status="Protected" /></div></Card></div>}
+import { Suspense } from "react";
+import Intervention from "./intervention";
+import { LoadingState, PageHeader } from "../../components/ui";
+
+function InterventionFallback() {
+  return <div className="page-stack"><PageHeader eyebrow="AI Protection" title="AI Intervention" /><LoadingState label="Loading intervention…" /></div>;
+}
+
+export default function InterventionPage() {
+  return <Suspense fallback={<InterventionFallback />}><Intervention /></Suspense>;
+}
