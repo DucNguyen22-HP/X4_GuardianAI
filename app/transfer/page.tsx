@@ -18,7 +18,7 @@ const ruleLabels: Record<string, string> = {
 const formatVnd = (value: number) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(value);
 
 export default function TransferPage() {
-  const [form, setForm] = useState({ account: "", name: "", phone: "", bank: "", amount: "", note: "" });
+  const [form, setForm] = useState({ account: "", name: "", phone: "", amount: "", note: "" });
   const [result, setResult] = useState<ScreenResponse | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -89,7 +89,7 @@ export default function TransferPage() {
           </div>
           <div className="field-grid">
             <label>Phone number<input value={form.phone} onChange={(event) => update("phone", event.target.value)} placeholder="Optional" /></label>
-            <label>Bank<select value={form.bank} onChange={(event) => update("bank", event.target.value)}><option value="">Select bank</option><option>Example Bank</option></select></label>
+
           </div>
           <label>Transfer amount<input value={form.amount} onChange={(event) => update("amount", event.target.value)} inputMode="decimal" placeholder="0 ₫" /></label>
           <label>Transfer note<textarea value={form.note} onChange={(event) => update("note", event.target.value)} placeholder="Optional note" rows={3} /></label>
