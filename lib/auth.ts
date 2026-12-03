@@ -60,7 +60,7 @@ export async function requireTransactionAccess(transactionId: string) {
   if (error) throw new AuthorizationError(500, "Unable to check transaction access.");
   if (!tx) throw new AuthorizationError(404, "Transaction not found.");
   if (canReadOwnedResource(user.id, tx.auth_user_id)) return { user, transaction: tx, db } as const;
-  const { data: link, error: linkError } = await db.from("guardian_links").select("guardian_auth_user_id, status, can_view_transactions").eq("protected_auth_user_id", tx.auth_user_id).eq("guardian_auth_user_id", user.id).eq("status", "active").eq("can_view_transactions", true).maybeSingle();
+  const { data: link, error: linkError } = await db.from("guardian_links").select("protected_auth_user_id, guardian_auth_user_id, status, can_view_transactions").eq("protected_auth_user_id", tx.auth_user_id).eq("guardian_auth_user_id", user.id).eq("status", "active").eq("can_view_transactions", true).maybeSingle();
   if (linkError) throw new AuthorizationError(500, "Unable to check Guardian access.");
   if (!canReadAsGuardian(user.id, tx.auth_user_id, link ? [link] : [])) throw new AuthorizationError(403, "You do not have access to this transaction.");
   return { user, transaction: tx, db } as const;

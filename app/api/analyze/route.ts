@@ -197,7 +197,15 @@ export async function POST(req: Request) {
   let body: AnalyzeRequest;
 
   try {
-    const { user } = await requireAuthenticatedUser();
+    await requireAuthenticatedUser();
+  } catch (err) {
+    if (err instanceof AuthorizationError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
+  }
+
+  try {
     body = (await req.json()) as AnalyzeRequest;
   } catch {
     return NextResponse.json({ error: "Dữ liệu gửi lên không phải JSON hợp lệ." }, { status: 400 });
