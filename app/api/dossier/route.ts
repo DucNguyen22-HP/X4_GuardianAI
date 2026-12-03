@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createDossierForTransaction, getDossierByTransactionId } from "@/lib/dossier";
 import { AppError, getTransaction } from "@/lib/transactions";
 import type { DossierRequest } from "@/lib/types";
+import { AuthorizationError, requireDossierAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,12 +16,14 @@ export async function GET(req: Request) {
   }
 
   try {
+    await requireDossierAccess(transactionId);
     const dossier = await getDossierByTransactionId(transactionId);
     if (!dossier) {
       return NextResponse.json({ error: "Không tìm thấy hồ sơ cho giao dịch này." }, { status: 404 });
     }
     return NextResponse.json(dossier);
   } catch (err) {
+    if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (err instanceof AppError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
@@ -46,6 +49,7 @@ export async function POST(req: Request) {
   }
 
   try {
+    await requireDossierAccess(transactionId);
     const tx = await getTransaction(transactionId);
     if (!tx) {
       return NextResponse.json({ error: "Không tìm thấy giao dịch." }, { status: 404 });
@@ -57,6 +61,7 @@ export async function POST(req: Request) {
     const dossier = await createDossierForTransaction(tx);
     return NextResponse.json(dossier);
   } catch (err) {
+    if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (err instanceof AppError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }

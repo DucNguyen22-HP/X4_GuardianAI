@@ -4,6 +4,9 @@ import { FormEvent, useState } from "react";
 import type { ApiErrorResponse, CreateTransactionRequest, ScreenRequest, ScreenResponse, Transaction } from "../../lib/types";
 import { Card, ErrorState, LoadingState, PageHeader, PrimaryButton, SecondaryButton, StatusBadge } from "../../components/ui";
 
+type ScreenApiRequest = Omit<ScreenRequest, "user_id">;
+type TransactionApiRequest = Omit<CreateTransactionRequest, "user_id" | "auth_user_id">;
+
 const ruleLabels: Record<string, string> = {
   BLACKLIST_ACCOUNT: "Recipient account has been reported",
   BLACKLIST_PHONE: "Recipient phone has been reported",
@@ -34,8 +37,7 @@ export default function TransferPage() {
       setError("Enter a recipient account and an amount greater than 0.");
       return;
     }
-    const request: ScreenRequest = {
-      user_id: "user_a",
+    const request: ScreenApiRequest = {
       recipient_account: form.account.trim(),
       recipient_name: form.name.trim() || undefined,
       recipient_phone: form.phone.trim() || undefined,
@@ -46,6 +48,8 @@ export default function TransferPage() {
     try {
       const response = await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
       const data = await response.json().catch(() => null) as (ScreenResponse & ApiErrorResponse) | null;
+      if (response.status === 401) throw new Error("Please sign in before checking transfer safety.");
+      if (response.status === 403) throw new Error("Your account is not linked to a wallet.");
       if (!response.ok || !data || !data.verdict) throw new Error(data?.error || "Safety check failed. Try again.");
       setResult(data);
     } catch (requestError) {
@@ -59,10 +63,12 @@ export default function TransferPage() {
     if (!result || creating) return;
     setError(""); setCreating(true);
     const amount = Number(form.amount.replace(/[^0-9]/g, ""));
-    const request: CreateTransactionRequest = { user_id: "user_a", recipient_account: form.account.trim(), recipient_name: form.name.trim() || undefined, recipient_phone: form.phone.trim() || undefined, amount, note: form.note.trim() || undefined };
+    const request: TransactionApiRequest = { recipient_account: form.account.trim(), recipient_name: form.name.trim() || undefined, recipient_phone: form.phone.trim() || undefined, amount, note: form.note.trim() || undefined };
     try {
       const response = await fetch("/api/transactions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
       const data = await response.json().catch(() => null) as { transaction?: Transaction; error?: string } | null;
+      if (response.status === 401) throw new Error("Please sign in before submitting a transfer.");
+      if (response.status === 403) throw new Error("Your account is not authorized to create transfers.");
       if (!response.ok || !data?.transaction) throw new Error(data?.error || "Transfer could not be submitted. Try again.");
       setTransaction(data.transaction);
       if (data.transaction.status === "pending") window.location.assign(`/intervention?transaction_id=${encodeURIComponent(data.transaction.id)}`);

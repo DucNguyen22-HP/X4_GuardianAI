@@ -264,6 +264,7 @@ export async function createTransaction(input: CreateTransactionRequest): Promis
         reasons: screenRes.reasons,
         qa_history: [],
         guardian_id: guardianId,
+        ...(input.auth_user_id ? { auth_user_id: input.auth_user_id } : {}),
         updated_at: now,
       })
       .select("*")
@@ -515,7 +516,8 @@ export async function getGuardianPending(
 export async function decideTransaction(
   id: string,
   guardianId: string,
-  decision: "block" | "allow"
+  decision: "block" | "allow",
+  guardianAuthUserId?: string
 ): Promise<GuardianDecisionResponse> {
   const cleanId = id.trim();
   const cleanGuardianId = guardianId.trim();
@@ -590,6 +592,7 @@ export async function decideTransaction(
       .update({
         status: nextStatus,
         guardian_id: cleanGuardianId,
+        ...(guardianAuthUserId ? { guardian_auth_user_id: guardianAuthUserId } : {}),
         guardian_decision: decision,
         guardian_decided_at: now,
         updated_at: now,

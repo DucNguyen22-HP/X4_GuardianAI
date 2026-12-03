@@ -3,6 +3,7 @@ import { chatJSON } from "@/lib/llm";
 import { AppError, getTransaction, saveTransactionVerify } from "@/lib/transactions";
 import type { Transaction, VerifyRequest, VerifyResponse } from "@/lib/types";
 import { VERIFY_RESPONSE_SCHEMA, VERIFY_SYSTEM_PROMPT } from "@/prompts/verify";
+import { AuthorizationError, requireTransactionAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -93,6 +94,7 @@ export async function POST(req: Request) {
   }
 
   try {
+    await requireTransactionAccess(transactionId);
     const tx = await getTransaction(transactionId);
     if (!tx) {
       return NextResponse.json({ error: "Không tìm thấy giao dịch." }, { status: 404 });
@@ -222,6 +224,7 @@ export async function POST(req: Request) {
     };
     return NextResponse.json(res);
   } catch (err) {
+    if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (err instanceof AppError) {
       return NextResponse.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, { status: err.status });
     }

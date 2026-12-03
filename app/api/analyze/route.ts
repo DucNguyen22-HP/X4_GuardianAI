@@ -13,6 +13,7 @@ import {
 import { sb } from "@/lib/store";
 import { saveTransactionAnalysis } from "@/lib/transactions";
 import { ANALYZE_PROMPT_VERSION, ANALYZE_RESPONSE_SCHEMA, ANALYZE_SYSTEM_PROMPT, SCAM_TYPES } from "@/prompts/analyze";
+import { AuthorizationError, requireAuthenticatedUser, requireTransactionAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -196,6 +197,7 @@ export async function POST(req: Request) {
   let body: AnalyzeRequest;
 
   try {
+    const { user } = await requireAuthenticatedUser();
     body = (await req.json()) as AnalyzeRequest;
   } catch {
     return NextResponse.json({ error: "Dữ liệu gửi lên không phải JSON hợp lệ." }, { status: 400 });
@@ -256,6 +258,7 @@ export async function POST(req: Request) {
     const noCache = Boolean(body.no_cache);
     const noMatch = Boolean(body.no_match);
     const txId = typeof body.transaction_id === "string" ? body.transaction_id.trim() : undefined;
+    if (txId) await requireTransactionAccess(txId);
     const cacheKey = computeCacheKey(transcript);
     if (!noCache) {
       const cached = await getCachedAnalysis(cacheKey);
@@ -338,6 +341,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(res);
   } catch (err) {
+    if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (err instanceof LLMError && err.code === "UNSUPPORTED_AUDIO") {
       return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });
     }

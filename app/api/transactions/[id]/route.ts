@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AppError, getTransaction } from "@/lib/transactions";
+import { AuthorizationError, requireTransactionAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +14,14 @@ export async function GET(
   }
 
   try {
+    await requireTransactionAccess(id);
     const tx = await getTransaction(id);
     if (!tx) {
       return NextResponse.json({ error: "Không tìm thấy giao dịch." }, { status: 404 });
     }
     return NextResponse.json(tx);
   } catch (err) {
+    if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (err instanceof AppError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }

@@ -508,6 +508,8 @@ function toDossierListItem(mapped: DossierResponse): DossierListItem {
 export async function listDossiers(params: {
   guardianId?: string;
   userId?: string;
+  authUserId?: string;
+  protectedAuthUserIds?: string[];
   limit?: number;
   cursor?: string;
 }): Promise<DossierListResponse> {
@@ -518,8 +520,13 @@ export async function listDossiers(params: {
 
   if (sb) {
     let targetUserIds: string[] = [];
+    let targetAuthUserIds: string[] = [];
 
-    if (guardianId) {
+    if (params.protectedAuthUserIds) {
+      targetAuthUserIds = params.protectedAuthUserIds;
+    } else if (params.authUserId) {
+      targetAuthUserIds = [params.authUserId];
+    } else if (guardianId) {
       const { data: links, error: linkErr } = await sb
         .from("guardian_links")
         .select("protected_user")
@@ -546,7 +553,7 @@ export async function listDossiers(params: {
       .select(
         "id, transaction_id, scam_type, entities, evidence, created_at, transactions!inner(user_id, recipient_account, recipient_phone, recipient_name, amount, risk_score, final_risk)"
       )
-      .in("transactions.user_id", targetUserIds)
+      .in(targetAuthUserIds.length ? "transactions.auth_user_id" : "transactions.user_id", targetAuthUserIds.length ? targetAuthUserIds : targetUserIds)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(limit + 1);

@@ -122,6 +122,7 @@ export interface Transaction {
 
 export interface CreateTransactionRequest {
   user_id: string;
+  auth_user_id?: string;
   recipient_account: string;
   recipient_phone?: string;
   recipient_name?: string;

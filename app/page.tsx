@@ -14,7 +14,7 @@ export default function Home() {
   const loadWallet = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const response = await fetch("/api/wallet?user_id=user_a", { cache: "no-store" });
+      const response = await fetch("/api/wallet", { cache: "no-store" });
       const data = await response.json().catch(() => null) as WalletResponse & ApiErrorResponse | null;
       if (!response.ok || !data || !Array.isArray(data.recent)) throw new Error(data?.error || "Wallet data could not load.");
       setWallet(data);

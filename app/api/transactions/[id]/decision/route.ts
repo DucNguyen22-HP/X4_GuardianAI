@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AppError, decideTransaction } from "@/lib/transactions";
 import type { GuardianDecisionRequest } from "@/lib/types";
+import { AuthorizationError, requireAuthenticatedUser, resolveLegacyIdentity } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -36,9 +37,19 @@ export async function POST(
   }
 
   try {
-    const result = await decideTransaction(id, guardianId, decision);
+    const { user, db } = await requireAuthenticatedUser();
+    const identity = await resolveLegacyIdentity(user.id);
+    if (!identity) throw new AuthorizationError(403, "Guardian identity is not linked.");
+    const { data: tx, error: txError } = await db.from("transactions").select("auth_user_id").eq("id", id).maybeSingle();
+    if (txError) throw new AuthorizationError(500, "Unable to check transaction authorization.");
+    if (!tx) throw new AuthorizationError(404, "Transaction not found.");
+    const { data: link, error: linkError } = await db.from("guardian_links").select("can_block, can_allow").eq("protected_auth_user_id", tx.auth_user_id).eq("guardian_auth_user_id", user.id).eq("status", "active").maybeSingle();
+    if (linkError) throw new AuthorizationError(500, "Unable to check Guardian permission.");
+    if (!link || (decision === "block" && link.can_block === false) || (decision === "allow" && link.can_allow === false)) throw new AuthorizationError(403, "Guardian permission is not granted.");
+    const result = await decideTransaction(id, identity.legacy_id, decision, user.id);
     return NextResponse.json(result);
   } catch (err) {
+    if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (err instanceof AppError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }

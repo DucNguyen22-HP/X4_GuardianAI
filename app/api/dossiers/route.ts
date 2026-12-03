@@ -1,28 +1,12 @@
 import { NextResponse } from "next/server";
 import { listDossiers } from "@/lib/dossier";
 import { AppError } from "@/lib/transactions";
+import { AuthorizationError, requireAuthenticatedUser, resolveLegacyIdentity } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const guardianId = (url.searchParams.get("guardian_id") || "").trim();
-  const userId = (url.searchParams.get("user_id") || "").trim();
-
-  if (!guardianId && !userId) {
-    return NextResponse.json(
-      { error: "Thiếu tham số bắt buộc: cần truyền guardian_id hoặc user_id." },
-      { status: 400 }
-    );
-  }
-
-  if (guardianId && userId) {
-    return NextResponse.json(
-      { error: "Chỉ được truyền một trong hai tham số guardian_id hoặc user_id." },
-      { status: 400 }
-    );
-  }
-
   const limitParam = url.searchParams.get("limit");
   let limit = 20;
   if (limitParam !== null && limitParam.trim() !== "") {
@@ -46,14 +30,27 @@ export async function GET(req: Request) {
   const cursorParam = (url.searchParams.get("cursor") || "").trim() || undefined;
 
   try {
+    const { user } = await requireAuthenticatedUser();
+    const identity = await resolveLegacyIdentity(user.id);
+    if (!identity) throw new AuthorizationError(403, "Account has no linked legacy identity.");
+    const guardianId = identity.identity_kind === "guardian" ? identity.legacy_id : undefined;
+    const userId = identity.identity_kind === "user" ? identity.legacy_id : undefined;
+    const { db } = await requireAuthenticatedUser();
+    const linkResult = guardianId
+      ? await db.from("guardian_links").select("protected_auth_user_id").eq("guardian_auth_user_id", user.id)
+      : null;
+    if (linkResult?.error) throw new AuthorizationError(500, "Unable to resolve Guardian relationships.");
     const result = await listDossiers({
-      guardianId: guardianId || undefined,
-      userId: userId || undefined,
+      authUserId: user.id,
+      protectedAuthUserIds: linkResult?.data?.map((link) => link.protected_auth_user_id).filter(Boolean),
+      guardianId,
+      userId,
       limit,
       cursor: cursorParam,
     });
     return NextResponse.json(result);
   } catch (err) {
+    if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (err instanceof AppError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }

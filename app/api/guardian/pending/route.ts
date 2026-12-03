@@ -1,16 +1,11 @@
 import { NextResponse } from "next/server";
-import { AppError, getGuardianPending } from "@/lib/transactions";
+import { AppError, mapDbTransaction } from "@/lib/transactions";
+import { AuthorizationError, requireAuthenticatedGuardianLinks } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const guardianId = (url.searchParams.get("guardian_id") || "").trim();
-  const statusParam = (url.searchParams.get("status") || "pending").trim();
-
-  if (!guardianId) {
-    return NextResponse.json({ error: "Thiếu tham số guardian_id." }, { status: 400 });
-  }
+  const statusParam = new URL(req.url).searchParams.get("status") || "pending";
 
   if (statusParam !== "pending" && statusParam !== "all") {
     return NextResponse.json(
@@ -20,9 +15,17 @@ export async function GET(req: Request) {
   }
 
   try {
-    const res = await getGuardianPending(guardianId, statusParam);
-    return NextResponse.json(res);
+    const { db, links } = await requireAuthenticatedGuardianLinks();
+    const protectedIds = (links ?? []).map((link) => link.protected_auth_user_id).filter(Boolean);
+    let query = db.from("transactions").select("*").in("auth_user_id", protectedIds);
+    if (statusParam === "pending") query = query.eq("status", "pending");
+    const { data: rows, error } = await query;
+    if (error) throw new AuthorizationError(500, "Unable to load Guardian relationships.");
+    const unique = new Map<string, unknown>();
+    for (const row of rows ?? []) unique.set(String((row as { id?: string }).id), row);
+    return NextResponse.json({ items: [...unique.values()].map((row) => mapDbTransaction(row as never)) });
   } catch (err) {
+    if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (err instanceof AppError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
