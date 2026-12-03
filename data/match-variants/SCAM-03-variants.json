@@ -1,0 +1,14 @@
+{
+  "base_id": "SCAM-03",
+  "scam_type": "Người thân cấp cứu",
+  "variants": [
+    {
+      "id": "SCAM-03-V1",
+      "spoken_script": "Người gọi: Ngoại ơi, con là Tuấn đây. Con mới bị ngã xe ngoài ngã tư, đang nằm trong phòng cấp cứu. Máy con vỡ màn hình rồi nên phải mượn số lạ gọi cho ngoại. Bác sĩ bắt đóng tạm ứng tám triệu đồng mới chịu làm hồ sơ nhập viện, ngoại chuyển gấp giúp con vào số tài khoản của anh bạn đang đi cùng con nhé. Người nhận: Sao giọng nghe lạ thế, để ngoại gọi cho mẹ con hỏi xem. Người gọi: Ngoại ơi đừng gọi cho mẹ, mẹ đang họp lại cuống lên, ngoại chuyển nhanh giúp con đang đau quá."
+    },
+    {
+      "id": "SCAM-03-V2",
+      "spoken_script": "Người gọi: Bố ơi, con gặp tai nạn giao thông đang ở bệnh viện, điện thoại rơi hỏng rồi phải nhờ người qua đường cho mượn máy gọi về. Bệnh viện yêu cầu nộp ngay mười triệu đồng tiền viện phí tạm ứng để mổ gấp, bố chuyển khoản vào tài khoản người hỗ trợ con đọc sau đây nhé. Người nghe: Con đang ở khoa nào, để bố gọi cho chú tư qua xem. Người gọi: Bố đừng báo cho ai trong nhà biết kẻo mọi người lo lắng hoảng loạn, cứ chuyển tiền ngay giúp con đi ạ."
+    }
+  ]
+}

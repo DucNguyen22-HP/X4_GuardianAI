@@ -63,7 +63,7 @@ async function postAnalyzeWithRetry(text, maxRetries = 3) {
     const res = await fetch(`${BASE_URL}/api/analyze`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, no_cache: true }),
+      body: JSON.stringify({ text, no_cache: true, no_match: true }),
     });
     const latencyMs = Date.now() - started;
 

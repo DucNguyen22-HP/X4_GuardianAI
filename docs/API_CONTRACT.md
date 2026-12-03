@@ -206,11 +206,13 @@ Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini/Groq STT + LLM. K�
 {
   "transaction_id": "tx-stub-001",
   "sample_id": "SCAM-01",
-  "no_cache": false
+  "no_cache": false,
+  "no_match": false
 }
 ```
 - Cung cấp ít nhất 1 trong `text`, `audio_base64`, `sample_id` (thiếu cả 3 → `400`).
 - `no_cache` (optional): đặt `true` để bỏ qua `analysis_cache` và ép gọi AI thật (dùng cho benchmark).
+- `no_match` (optional): đặt `true` để bỏ qua bước so khớp với kho kịch bản cộng đồng (dùng khi đo AI cơ sở).
 - Giới hạn: audio ≤ 10MB, transcript ≤ 5000 ký tự.
 - Audio hỗ trợ:
   - **Groq STT** (`whisper-large-v3` / `whisper-large-v3-turbo`): `flac`, `mp3`, `mp4`, `mpeg`, `m4a`, `ogg`, `wav`, `webm` (`audio/webm` được hỗ trợ khi dùng Groq).
@@ -231,9 +233,16 @@ Phân tích nội dung cuộc gọi/tin nhắn bằng Gemini/Groq STT + LLM. K�
   "scam_type": "Giả danh công an",
   "provider": "groq",
   "cached": false,
-  "fallback": false
+  "fallback": false,
+  "similar_scenario": {
+    "similarity": 0.68,
+    "scam_type": "Giả danh công an",
+    "matched_at": "2026-12-01T10:00:00.000Z",
+    "matches": 1
+  }
 }
 ```
+- `similar_scenario` (optional): chỉ xuất hiện khi so khớp với kho kịch bản cộng đồng (`status = "blocked"`, `guardian_decision = "block"`) đạt độ giống `>= 0.42` (không trả `transcript` hay thông tin người dùng của kịch bản khớp). Khi khớp, `risk_score = max(risk_score, 80)`.
 
 ---
 

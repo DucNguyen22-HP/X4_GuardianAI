@@ -1,0 +1,14 @@
+{
+  "base_id": "SCAM-02",
+  "scam_type": "Đầu tư/việc nhẹ lương cao",
+  "variants": [
+    {
+      "id": "SCAM-02-V1",
+      "spoken_script": "Người gọi: Chào anh, bên mình đang tuyển cộng tác viên online cho sàn thương mại An Khang. Công việc nhẹ nhàng, mỗi ngày chỉ cần bấm đánh giá sản phẩm trên hệ thống để nhận hoa hồng vài trăm nghìn. Mấy đơn đầu bên mình trả thưởng nhỏ cho anh làm quen, còn muốn mở khóa gói nhiệm vụ lợi nhuận cao và rút toàn bộ tiền thì anh cần nạp trước khoản ký quỹ vào ví nhiệm vụ, xong việc hệ thống hoàn lại cả gốc lẫn lãi. Người nghe: Có giấy phép công ty để tôi xem trước không? Người gọi: Anh cứ nạp thử năm trăm nghìn trước là thấy tiền cộng vào tài khoản ngay."
+    },
+    {
+      "id": "SCAM-02-V2",
+      "spoken_script": "Người gọi: Alo em ơi, chị gọi từ nhóm tuyển dụng việc làm tại nhà của nền tảng Kết Nối Mới. Em chỉ cần tương tác và đánh giá dịch vụ trực tuyến, thu nhập rất ổn định. Để nâng cấp tài khoản lên mức nhiệm vụ hoa hồng cao và rút được tiền thưởng, em phải chuyển một khoản tiền đảm bảo vào ví hệ thống trước, hoàn tất nhiệm vụ sẽ nhận lại đầy đủ tiền gốc cùng tiền thưởng. Người nghe: Sao làm việc lại phải đóng tiền trước? Người gọi: Đây là quy định xác nhận tài khoản hoạt động, em nạp thử một ít là thấy số dư tăng liền."
+    }
+  ]
+}

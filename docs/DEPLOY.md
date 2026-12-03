@@ -17,11 +17,12 @@ Vào **Project Settings → Environment Variables**, thêm các biến sau và *
 | `OPENROUTER_MODEL` | Model dự phòng OpenRouter (vd `baidu/ernie-5.5-flash-preview:free`) |
 | `RESET_KEY` | Khóa bảo vệ `POST /api/reset-demo` qua header `x-reset-key` |
 | `RESET_SECRET_KEY` | Khóa dự phòng tương thích cho `/api/reset-demo` (tùy chọn nếu đã đặt `RESET_KEY`) |
+| `SCENARIO_MATCH` | Bật/tắt so khớp kịch bản cộng đồng trong `/api/analyze` (mặc định bật; đặt `"off"` để tắt) |
 
 > **Danh sách đầy đủ mọi `process.env.*` mà mã nguồn (`app/`, `lib/`) thực sự đọc**:
 > - Đang dùng chính: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `LLM_PROVIDER`, `LLM_PROVIDER_CHAIN`, `STT_PROVIDER_CHAIN`, `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_STT_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `RESET_KEY`, `RESET_SECRET_KEY`.
 > - Tự động do Vercel cung cấp: `VERCEL_GIT_COMMIT_SHA`, `VERCEL_ENV`.
-> - Tùy chọn / dự phòng chưa dùng nếu không cấu hình: `STT_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENROUTER_SITE_URL`.
+> - Tùy chọn / dự phòng chưa dùng nếu không cấu hình: `STT_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENROUTER_SITE_URL`, `SCENARIO_MATCH`.
 
 ## 2. Các bước deploy
 1. Chạy kiểm tra bí mật trước khi đẩy code:

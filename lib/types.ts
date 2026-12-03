@@ -26,6 +26,13 @@ export interface AnalyzeRequest {
   sample_id?: string;
   transaction_id?: string;
   no_cache?: boolean;
+  no_match?: boolean;
+}
+export interface SimilarScenarioMatch {
+  similarity: number;
+  scam_type: string;
+  matched_at: string;
+  matches: number;
 }
 export interface AnalyzeResponse {
   transcript: string;
@@ -37,6 +44,7 @@ export interface AnalyzeResponse {
   cached?: boolean;
   mock?: boolean;
   fallback?: boolean;
+  similar_scenario?: SimilarScenarioMatch;
 }
 
 export interface VerifyRequest { transaction_id: string; answer?: string; history?: { q: string; a: string }[] }

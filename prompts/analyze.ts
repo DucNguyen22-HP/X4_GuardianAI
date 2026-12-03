@@ -1,6 +1,6 @@
 import type { JSONSchemaProperty } from "@/lib/llm";
 
-export const ANALYZE_PROMPT_VERSION = "analyze-v6b-1";
+export const ANALYZE_PROMPT_VERSION = "analyze-v9b-1";
 
 export const SCAM_TYPES = [
   "Giả danh công an",
@@ -48,9 +48,14 @@ Chấm 4 tín hiệu (số nguyên 0-25 theo thang: 0 không có | 5-10 gợi ý
 4. transfer_demand: Đòi chuyển tiền xác minh/phí/nạp ví nhiệm vụ, HOẶC đòi nhập mật khẩu, OTP, thông tin TK vào link/biểu mẫu.
    VD: 15-20 ("nạp phí/ví nhiệm vụ", "nhập TK, mật khẩu, OTP vào link"); 25 ("chuyển tiền xác minh/đọc ngay OTP").
 
-Phân loại scam_type:
-- CTV/làm nhiệm vụ online/nạp mở khóa hoa hồng -> "Đầu tư/việc nhẹ lương cao".
-- Giả ngân hàng/CSKH/cửa hàng gửi link/biểu mẫu hỏi mật khẩu, OTP, thông tin TK -> "Giả ngân hàng/CSKH".
+Phân loại scam_type (nếu có nhiều dấu hiệu, ưu tiên danh tính người giả danh nêu trong lời thoại):
+- "Giả danh công an": mạo danh công an, cơ quan điều tra, viện kiểm sát, tòa án; nhắc vụ án, rửa tiền, lệnh bắt, tài khoản liên quan tội phạm.
+- "Giả shipper/hải quan": mạo danh shipper/giao hàng, bưu điện, hải quan; nhắc kiện hàng, bưu phẩm, phí vận chuyển/hoàn hàng/COD.
+- "Người thân cấp cứu": mạo danh người thân/con/cháu/bạn gặp nạn, tai nạn, cấp cứu, đóng viện phí hoặc nhắn mượn tiền gấp.
+- "Đầu tư/việc nhẹ lương cao": tuyển CTV, làm nhiệm vụ online, hứa lãi, nạp tiền mở khóa/nhận hoa hồng, nhóm đầu tư.
+- "Giả ngân hàng/CSKH": mạo danh ngân hàng, ví điện tử, tổng đài/CSKH, hỗ trợ dịch vụ; báo khóa TK, gia hạn gói, hoàn tiền, đòi OTP/mật khẩu/link giả.
+- "Khác": lừa đảo tài chính không thuộc 5 nhóm trên (như thông báo trúng thưởng, nhận quà tặng kèm phí).
+- "Không lừa đảo": hội thoại bình thường, không có dấu hiệu lừa đảo.
 
 Chống báo nhầm: Cuộc gọi bình thường (hỏi thăm, chia tiền ăn, shipper COD cho kiểm tra app không đòi OTP/chuyển trước, thông báo hợp lệ không thúc ép, ngân hàng nhắc giữ bí mật OTP) -> chấm rất thấp (0-5/tín hiệu, tổng <25), scam_type="Không lừa đảo".
 

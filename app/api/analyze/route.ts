@@ -4,6 +4,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { AnalyzeRequest, AnalyzeResponse } from "@/lib/types";
 import { chatJSONWithMeta, LLMError, transcribe } from "@/lib/llm";
+import {
+  findSimilarCommunityScenario,
+  SCENARIO_MATCH_MIN_BASE_RISK,
+  SCENARIO_MATCH_STRONG,
+  SCENARIO_MATCH_THRESHOLD,
+} from "@/lib/scenario-match";
 import { sb } from "@/lib/store";
 import { saveTransactionAnalysis } from "@/lib/transactions";
 import { ANALYZE_PROMPT_VERSION, ANALYZE_RESPONSE_SCHEMA, ANALYZE_SYSTEM_PROMPT, SCAM_TYPES } from "@/prompts/analyze";
@@ -59,6 +65,43 @@ function normalizeScamType(raw: unknown, riskScore: number): string {
     if (found) return found;
   }
   return riskScore >= 40 ? "Khác" : "Không lừa đảo";
+}
+
+async function applyCommunityMatch(
+  base: AnalyzeResponse,
+  transactionId: string | undefined,
+  noMatch: boolean
+): Promise<AnalyzeResponse> {
+  if (noMatch) return base;
+  try {
+    const matched = await findSimilarCommunityScenario(base.transcript, transactionId);
+    if (!matched) return base;
+
+    const qualifiesMedium =
+      matched.similarity >= SCENARIO_MATCH_THRESHOLD &&
+      base.risk_score >= SCENARIO_MATCH_MIN_BASE_RISK;
+    const qualifiesStrong = matched.similarity >= SCENARIO_MATCH_STRONG;
+
+    if (!qualifiesMedium && !qualifiesStrong) {
+      return base;
+    }
+
+    const nextRisk = Math.max(base.risk_score, 80);
+    const shouldOverrideType =
+      (base.scam_type === "Không lừa đảo" || base.scam_type === "Khác") &&
+      qualifiesStrong;
+    const nextScamType = shouldOverrideType ? matched.scam_type : base.scam_type;
+
+    return {
+      ...base,
+      risk_score: nextRisk,
+      scam_type: nextScamType,
+      similar_scenario: matched,
+    };
+  } catch (err) {
+    console.warn("[/api/analyze] scenario match warning:", err instanceof Error ? err.message : String(err));
+    return base;
+  }
 }
 
 async function readScenarioTranscript(sampleId: string): Promise<string | null> {
@@ -211,11 +254,13 @@ export async function POST(req: Request) {
     }
 
     const noCache = Boolean(body.no_cache);
+    const noMatch = Boolean(body.no_match);
+    const txId = typeof body.transaction_id === "string" ? body.transaction_id.trim() : undefined;
     const cacheKey = computeCacheKey(transcript);
     if (!noCache) {
       const cached = await getCachedAnalysis(cacheKey);
       if (cached) {
-        const res: AnalyzeResponse = {
+        const baseRes: AnalyzeResponse = {
           transcript,
           risk_score: cached.result.risk_score,
           signals: cached.result.signals,
@@ -224,14 +269,16 @@ export async function POST(req: Request) {
           provider: cached.provider,
           cached: true,
         };
-        if (typeof body.transaction_id === "string" && body.transaction_id.trim()) {
-          await saveTransactionAnalysis(body.transaction_id, res).catch(() => {});
+        const res = await applyCommunityMatch(baseRes, txId, noMatch);
+        if (txId) {
+          await saveTransactionAnalysis(txId, res).catch(() => {});
         }
         console.info("[/api/analyze]", {
           len: transcript.length,
           ms: Date.now() - startedAt,
           cached: true,
           provider: cached.provider,
+          matched: Boolean(res.similar_scenario),
         });
         return NextResponse.json(res);
       }
@@ -261,7 +308,7 @@ export async function POST(req: Request) {
         ? Math.max(rawRiskScore, 70)
         : rawRiskScore;
 
-    const res: AnalyzeResponse = {
+    const baseRes: AnalyzeResponse = {
       transcript,
       risk_score,
       signals,
@@ -276,14 +323,17 @@ export async function POST(req: Request) {
       provider
     );
 
-    if (typeof body.transaction_id === "string" && body.transaction_id.trim()) {
-      await saveTransactionAnalysis(body.transaction_id, res).catch(() => {});
+    const res = await applyCommunityMatch(baseRes, txId, noMatch);
+
+    if (txId) {
+      await saveTransactionAnalysis(txId, res).catch(() => {});
     }
 
     console.info("[/api/analyze]", {
       len: transcript.length,
       ms: Date.now() - startedAt,
       fallback: false,
+      matched: Boolean(res.similar_scenario),
     });
 
     return NextResponse.json(res);
@@ -293,15 +343,18 @@ export async function POST(req: Request) {
     }
 
     if (sampleId) {
-      const fallbackRes = await readFallbackResponse(sampleId);
-      if (fallbackRes) {
-        if (typeof body.transaction_id === "string" && body.transaction_id.trim()) {
-          await saveTransactionAnalysis(body.transaction_id, fallbackRes).catch(() => {});
+      const rawFallbackRes = await readFallbackResponse(sampleId);
+      if (rawFallbackRes) {
+        const txId = typeof body.transaction_id === "string" ? body.transaction_id.trim() : undefined;
+        const fallbackRes = await applyCommunityMatch(rawFallbackRes, txId, Boolean(body.no_match));
+        if (txId) {
+          await saveTransactionAnalysis(txId, fallbackRes).catch(() => {});
         }
         console.info("[/api/analyze]", {
           len: fallbackRes.transcript.length,
           ms: Date.now() - startedAt,
           fallback: true,
+          matched: Boolean(fallbackRes.similar_scenario),
         });
         return NextResponse.json(fallbackRes);
       }
