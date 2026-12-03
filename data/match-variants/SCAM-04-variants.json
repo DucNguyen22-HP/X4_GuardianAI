@@ -1,0 +1,14 @@
+{
+  "base_id": "SCAM-04",
+  "scam_type": "Giả ngân hàng/CSKH",
+  "variants": [
+    {
+      "id": "SCAM-04-V1",
+      "spoken_script": "Người gọi: Em chào anh, em gọi từ trung tâm chăm sóc khách hàng của ngân hàng Á Châu giả lập. Hệ thống bảo mật vừa phát hiện có thiết bị lạ đăng nhập vào tài khoản của anh, không biết có phải anh vừa thao tác không ạ? Người nghe: Không, tôi không hề đăng nhập. Người gọi: Dạ vậy để em khóa gấp phiên truy cập này lại. Hiện tổng đài vừa gửi một mã OTP về tin nhắn điện thoại của anh, anh đọc giúp em dãy số đó để xác minh chính chủ và hủy yêu cầu đăng nhập nhé. Người nghe: Tôi nghe nói không được đọc mã OTP cho ai mà? Người gọi: Em là nhân viên hỗ trợ trực tiếp xử lý khóa tài khoản cho anh nên mới cần mã để hoàn tất ạ."
+    },
+    {
+      "id": "SCAM-04-V2",
+      "spoken_script": "Người gọi: Xin chào chị, tôi là nhân viên hỗ trợ kỹ thuật ví điện tử Bình An. Tài khoản của chị vừa có dấu hiệu đăng nhập trái phép từ nơi khác. Nếu không phải chị thực hiện thì tôi sẽ hỗ trợ chặn ngay. Chị kiểm tra tin nhắn xem có mã xác thực hai lớp vừa gửi về không, đọc lại cho tôi để hệ thống xác nhận quyền sở hữu và ngắt kết nối lạ. Người nghe: Mã này hình như chỉ tự nhập thôi chứ? Người gọi: Chị yên tâm, tôi đang thao tác khóa bảo vệ giúp chị nên cần mã đó để hoàn thành quy trình."
+    }
+  ]
+}

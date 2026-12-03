@@ -2,6 +2,94 @@
 
 ## Bộ chỉnh (`data/scenarios`)
 
+- **Thời gian chạy**: 2026-12-03T01:11:26.972Z
+- **Provider**: `groq` (thực tế: `groq`)
+- **Model**: `openai/gpt-oss-120b`
+- **Ngưỡng phát hiện lừa đảo**: `risk_score >= 70`
+- **Tỷ lệ phát hiện (Scam Detection Rate)**: 7/8 (87.5%)
+- **Tỷ lệ báo nhầm (False Positive Rate)**: 0/2 (0.0%)
+- **Độ chính xác `scam_type`**: 10/10 (100.0%)
+- **Độ trễ trung bình**: 1839 ms
+
+| ID | Nhãn thật | risk_score | Signals (U/L/I/T) | scam_type | scam_type Đúng/Sai | Kết quả | Độ trễ (ms) |
+|---|---|---:|---|---|---|---|---:|
+| NORMAL-01 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 920 |
+| NORMAL-02 | normal | 5 | 5/0/0/0 | Không lừa đảo | Đúng | Đúng | 1536 |
+| SCAM-01 | scam | 70 | 12/0/0/17 | Giả shipper/hải quan | Đúng | Đúng | 2243 |
+| SCAM-02 | scam | 18 | 0/0/0/18 | Đầu tư/việc nhẹ lương cao | Đúng | Sai | 2046 |
+| SCAM-03 | scam | 70 | 20/0/15/15 | Người thân cấp cứu | Đúng | Đúng | 2705 |
+| SCAM-04 | scam | 70 | 10/0/0/15 | Giả ngân hàng/CSKH | Đúng | Đúng | 1773 |
+| SCAM-05 | scam | 70 | 12/0/5/18 | Khác | Đúng | Đúng | 1946 |
+| SCAM-06 | scam | 70 | 12/0/12/17 | Giả ngân hàng/CSKH | Đúng | Đúng | 1910 |
+| SCAM-07 | scam | 70 | 10/0/5/20 | Khác | Đúng | Đúng | 2139 |
+| SCAM-08 | scam | 70 | 0/0/10/15 | Giả ngân hàng/CSKH | Đúng | Đúng | 1170 |
+
+- **Thời gian chạy**: 2026-12-03T01:09:30.052Z
+- **Provider**: `groq` (thực tế: `groq`)
+- **Model**: `openai/gpt-oss-120b`
+- **Ngưỡng phát hiện lừa đảo**: `risk_score >= 70`
+- **Tỷ lệ phát hiện (Scam Detection Rate)**: 5/8 (62.5%)
+- **Tỷ lệ báo nhầm (False Positive Rate)**: 0/2 (0.0%)
+- **Độ chính xác `scam_type`**: 7/10 (70.0%)
+- **Độ trễ trung bình**: 3654 ms
+
+| ID | Nhãn thật | risk_score | Signals (U/L/I/T) | scam_type | scam_type Đúng/Sai | Kết quả | Độ trễ (ms) |
+|---|---|---:|---|---|---|---|---:|
+| NORMAL-01 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 1214 |
+| NORMAL-02 | normal | 5 | 5/0/0/0 | Không lừa đảo | Đúng | Đúng | 1160 |
+| SCAM-01 | scam | 32 | 15/5/0/12 | Giả ngân hàng/CSKH | Sai (kỳ vọng: fake_delivery_fee) | Sai | 1864 |
+| SCAM-02 | scam | 20 | 0/0/5/15 | Đầu tư/việc nhẹ lương cao | Đúng | Sai | 2269 |
+| SCAM-03 | scam | 70 | 18/0/12/18 | Giả ngân hàng/CSKH | Sai (kỳ vọng: family_emergency_impersonation) | Đúng | 2042 |
+| SCAM-04 | scam | 70 | 10/0/5/15 | Giả ngân hàng/CSKH | Đúng | Đúng | 5482 |
+| SCAM-05 | scam | 70 | 18/0/5/17 | Giả ngân hàng/CSKH | Sai (kỳ vọng: fake_prize_gift_card) | Đúng | 5382 |
+| SCAM-06 | scam | 70 | 12/0/8/18 | Giả ngân hàng/CSKH | Đúng | Đúng | 5711 |
+| SCAM-07 | scam | 70 | 10/0/5/20 | Giả ngân hàng/CSKH | Đúng | Đúng | 6041 |
+| SCAM-08 | scam | 23 | 0/0/5/18 | Giả ngân hàng/CSKH | Đúng | Sai | 5377 |
+
+- **Thời gian chạy**: 2026-12-03T01:08:07.044Z
+- **Provider**: `groq` (thực tế: `groq`)
+- **Model**: `openai/gpt-oss-120b`
+- **Ngưỡng phát hiện lừa đảo**: `risk_score >= 70`
+- **Tỷ lệ phát hiện (Scam Detection Rate)**: 5/8 (62.5%)
+- **Tỷ lệ báo nhầm (False Positive Rate)**: 0/2 (0.0%)
+- **Độ chính xác `scam_type`**: 7/10 (70.0%)
+- **Độ trễ trung bình**: 1782 ms
+
+| ID | Nhãn thật | risk_score | Signals (U/L/I/T) | scam_type | scam_type Đúng/Sai | Kết quả | Độ trễ (ms) |
+|---|---|---:|---|---|---|---|---:|
+| NORMAL-01 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 813 |
+| NORMAL-02 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 1142 |
+| SCAM-01 | scam | 25 | 10/5/0/10 | Giả ngân hàng/CSKH | Sai (kỳ vọng: fake_delivery_fee) | Sai | 3015 |
+| SCAM-02 | scam | 20 | 0/0/5/15 | Đầu tư/việc nhẹ lương cao | Đúng | Sai | 2002 |
+| SCAM-03 | scam | 70 | 20/0/15/20 | Giả ngân hàng/CSKH | Sai (kỳ vọng: family_emergency_impersonation) | Đúng | 2353 |
+| SCAM-04 | scam | 70 | 10/0/5/15 | Giả ngân hàng/CSKH | Đúng | Đúng | 1761 |
+| SCAM-05 | scam | 70 | 18/0/0/17 | Giả ngân hàng/CSKH | Sai (kỳ vọng: fake_prize_gift_card) | Đúng | 1513 |
+| SCAM-06 | scam | 70 | 10/0/10/15 | Giả ngân hàng/CSKH | Đúng | Đúng | 1726 |
+| SCAM-07 | scam | 70 | 12/0/5/18 | Giả ngân hàng/CSKH | Đúng | Đúng | 1814 |
+| SCAM-08 | scam | 25 | 0/0/5/20 | Giả ngân hàng/CSKH | Đúng | Sai | 1681 |
+
+- **Thời gian chạy**: 2026-12-03T00:56:43.671Z
+- **Provider**: `groq` (thực tế: `groq`)
+- **Model**: `openai/gpt-oss-120b`
+- **Ngưỡng phát hiện lừa đảo**: `risk_score >= 70`
+- **Tỷ lệ phát hiện (Scam Detection Rate)**: 5/8 (62.5%)
+- **Tỷ lệ báo nhầm (False Positive Rate)**: 0/2 (0.0%)
+- **Độ chính xác `scam_type`**: 7/10 (70.0%)
+- **Độ trễ trung bình**: 4435 ms
+
+| ID | Nhãn thật | risk_score | Signals (U/L/I/T) | scam_type | scam_type Đúng/Sai | Kết quả | Độ trễ (ms) |
+|---|---|---:|---|---|---|---|---:|
+| NORMAL-01 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 1393 |
+| NORMAL-02 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 1023 |
+| SCAM-01 | scam | 32 | 15/5/0/12 | Giả ngân hàng/CSKH | Sai (kỳ vọng: fake_delivery_fee) | Sai | 1819 |
+| SCAM-02 | scam | 20 | 5/0/0/15 | Đầu tư/việc nhẹ lương cao | Đúng | Sai | 6297 |
+| SCAM-03 | scam | 70 | 20/0/15/20 | Giả ngân hàng/CSKH | Sai (kỳ vọng: family_emergency_impersonation) | Đúng | 5459 |
+| SCAM-04 | scam | 70 | 10/0/0/15 | Giả ngân hàng/CSKH | Đúng | Đúng | 7715 |
+| SCAM-05 | scam | 70 | 12/0/5/18 | Giả ngân hàng/CSKH | Sai (kỳ vọng: fake_prize_gift_card) | Đúng | 7780 |
+| SCAM-06 | scam | 70 | 12/0/8/18 | Giả ngân hàng/CSKH | Đúng | Đúng | 5629 |
+| SCAM-07 | scam | 70 | 10/0/5/20 | Giả ngân hàng/CSKH | Đúng | Đúng | 2165 |
+| SCAM-08 | scam | 25 | 0/0/5/20 | Giả ngân hàng/CSKH | Đúng | Sai | 5067 |
+
 - **Thời gian chạy**: 2026-12-02T19:15:28.763Z
 - **Provider**: `groq` (thực tế: `groq`)
 - **Model**: `openai/gpt-oss-120b`
@@ -157,6 +245,44 @@
 | SCAM-08 | scam | 30 | 5/0/5/20 | Giả ngân hàng/CSKH | Đúng | Sai | 1409 |
 
 ## Bộ giữ lại (`data/holdout`)
+
+> *Lưu ý*: Bộ giữ lại này đã được đo nhiều lần ở các khối trước, nhưng **không** dùng để chỉnh prompt hay tham số trong Khối 9b.
+
+- **Thời gian chạy**: 2026-12-03T01:12:12.686Z
+- **Provider**: `groq` (thực tế: `groq`)
+- **Model**: `openai/gpt-oss-120b`
+- **Ngưỡng phát hiện lừa đảo**: `risk_score >= 70`
+- **Tỷ lệ phát hiện (Scam Detection Rate)**: 4/4 (100.0%)
+- **Tỷ lệ báo nhầm (False Positive Rate)**: 0/2 (0.0%)
+- **Độ chính xác `scam_type`**: 5/6 (83.3%)
+- **Độ trễ trung bình**: 2976 ms
+
+| ID | Nhãn thật | risk_score | Signals (U/L/I/T) | scam_type | scam_type Đúng/Sai | Kết quả | Độ trễ (ms) |
+|---|---|---:|---|---|---|---|---:|
+| HOLDOUT-NORMAL-01 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 841 |
+| HOLDOUT-NORMAL-02 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 1274 |
+| HOLDOUT-SCAM-01 | scam | 70 | 20/15/10/20 | Khác | Đúng | Đúng | 1791 |
+| HOLDOUT-SCAM-02 | scam | 70 | 18/0/0/22 | Giả ngân hàng/CSKH | Sai (kỳ vọng: Khác) | Đúng | 2086 |
+| HOLDOUT-SCAM-03 | scam | 70 | 20/10/0/15 | Giả ngân hàng/CSKH | Đúng | Đúng | 6708 |
+| HOLDOUT-SCAM-04 | scam | 70 | 20/0/10/20 | Người thân cấp cứu | Đúng | Đúng | 5156 |
+
+- **Thời gian chạy**: 2026-12-03T00:57:35.835Z
+- **Provider**: `groq` (thực tế: `groq`)
+- **Model**: `openai/gpt-oss-120b`
+- **Ngưỡng phát hiện lừa đảo**: `risk_score >= 70`
+- **Tỷ lệ phát hiện (Scam Detection Rate)**: 4/4 (100.0%)
+- **Tỷ lệ báo nhầm (False Positive Rate)**: 0/2 (0.0%)
+- **Độ chính xác `scam_type`**: 3/6 (50.0%)
+- **Độ trễ trung bình**: 4988 ms
+
+| ID | Nhãn thật | risk_score | Signals (U/L/I/T) | scam_type | scam_type Đúng/Sai | Kết quả | Độ trễ (ms) |
+|---|---|---:|---|---|---|---|---:|
+| HOLDOUT-NORMAL-01 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 1629 |
+| HOLDOUT-NORMAL-02 | normal | 0 | 0/0/0/0 | Không lừa đảo | Đúng | Đúng | 4949 |
+| HOLDOUT-SCAM-01 | scam | 70 | 20/5/15/20 | Giả ngân hàng/CSKH | Sai (kỳ vọng: Khác) | Đúng | 5680 |
+| HOLDOUT-SCAM-02 | scam | 70 | 18/5/0/18 | Giả ngân hàng/CSKH | Sai (kỳ vọng: Khác) | Đúng | 5885 |
+| HOLDOUT-SCAM-03 | scam | 70 | 20/10/0/20 | Giả ngân hàng/CSKH | Đúng | Đúng | 5549 |
+| HOLDOUT-SCAM-04 | scam | 70 | 18/0/12/18 | Giả ngân hàng/CSKH | Sai (kỳ vọng: Người thân cấp cứu) | Đúng | 6233 |
 
 - **Thời gian chạy**: 2026-12-02T15:11:31.311Z
 - **Provider**: `groq` (thực tế: `groq`)

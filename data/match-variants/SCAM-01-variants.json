@@ -1,0 +1,14 @@
+{
+  "base_id": "SCAM-01",
+  "scam_type": "Giả shipper/hải quan",
+  "variants": [
+    {
+      "id": "SCAM-01-V1",
+      "spoken_script": "Người gọi: Dạ em chào chị, em là nhân viên giao hàng bên bưu cục Bình Minh. Kiện hàng mã DH-9921 của chị đang bị giữ ở kho vì hệ thống báo thiếu hai mươi lăm nghìn đồng tiền phụ phí vận chuyển. Chị vui lòng thanh toán theo đường dẫn em vừa nhắn để bên em giao kịp trong ngày, quá giờ chiều nay đơn sẽ bị trả về nơi gửi. Người nhận: Sao tôi kiểm tra trên app không thấy báo thiếu phí? Người gọi: Dạ app cập nhật chậm, chị cứ làm theo hướng dẫn em gửi cho nhanh nhé."
+    },
+    {
+      "id": "SCAM-01-V2",
+      "spoken_script": "Người gọi: Alo anh Hùng ạ, bên giao nhận Hoàng Hà thông báo bưu phẩm của anh hiện chưa xuất kho được do còn vướng khoản phí giao hàng phát sinh ba mươi nghìn đồng. Anh chuyển khoản xác nhận trước mười bảy giờ hôm nay để nhân viên đi phát ngay, kẻo hàng bị hoàn lại. Người nghe: Tôi chờ kiểm tra lại với người bán đã. Người gọi: Không kịp đâu anh, anh thanh toán qua tin nhắn em gửi để giữ đơn luôn ạ."
+    }
+  ]
+}

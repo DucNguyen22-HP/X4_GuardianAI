@@ -73,7 +73,7 @@ async function main() {
       const res = await fetch(`${BASE_URL}/api/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audio_base64: audioBase64, mime: "audio/mp3", no_cache: true }),
+        body: JSON.stringify({ audio_base64: audioBase64, mime: "audio/mp3", no_cache: true, no_match: true }),
       });
       const latencyMs = Date.now() - started;
       const data = await res.json().catch(() => ({}));

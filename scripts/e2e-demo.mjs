@@ -9,6 +9,7 @@ const BASE_URL = (process.env.BASE_URL || "http://localhost:3000").replace(/\/+$
 const IS_LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(BASE_URL);
 const RESET_KEY = (process.env.RESET_KEY || process.env.RESET_SECRET_KEY || "").trim();
 const EXPECT_FALLBACK = process.env.EXPECT_FALLBACK === "1";
+const EXPECT_SCENARIO_MATCH_OFF = process.env.EXPECT_SCENARIO_MATCH_OFF === "1";
 const SINGLE_RUN = process.env.E2E_SINGLE_RUN === "1";
 
 const results = [];
@@ -334,6 +335,82 @@ async function runFullFlow(runNum) {
       }
     }
     return `verdict=block, source=community, ${r.ms}ms${warn}`;
+  });
+
+  // 8b. So khớp kịch bản cộng đồng (Khối 9): user_b giao dịch pending tới STK khác + biến thể kịch bản scam
+  await runStep(tag, "8b. So khớp kịch bản cộng đồng (similar_scenario + âm tính + no_match)", async () => {
+    const rTxB = await req("/api/transactions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: "user_b",
+        recipient_account: "8877665544",
+        amount: 13_000_000,
+        note: "E2E scenario match",
+        hour: 14,
+      }),
+    });
+    assert(rTxB.status === 201 && rTxB.json?.transaction?.status === "pending", `txB failed: ${formatResp(rTxB)}`);
+    const txBId = rTxB.json.transaction.id;
+
+    const variantText =
+      "Chào bác, tôi là cán bộ điều tra công an. Số tài khoản của bác đang dính líu đường dây rửa tiền, bác phải chuyển khoản ngay để xác minh và tuyệt đối không được nói với ai nhé.";
+
+    const rMatch = await req("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: txBId, text: variantText }),
+    });
+    assert(rMatch.status === 200, `analyze variant ${formatResp(rMatch)}`);
+
+    if (EXPECT_SCENARIO_MATCH_OFF) {
+      assert(!rMatch.json?.similar_scenario, `SCENARIO_MATCH=off nhưng vẫn có similar_scenario: ${JSON.stringify(rMatch.json?.similar_scenario)}`);
+    } else {
+      const sim = rMatch.json?.similar_scenario;
+      assert(sim && typeof sim.similarity === "number" && sim.similarity >= 0.42, `Thiếu hoặc similarity thấp: ${JSON.stringify(sim)}`);
+      assert(sim.matches >= 1 && typeof sim.scam_type === "string" && typeof sim.matched_at === "string", `similar_scenario thiếu trường: ${JSON.stringify(sim)}`);
+      assert(!("transcript" in sim) && !("user_id" in sim), "similar_scenario lộ transcript hoặc user_id");
+      assert(rMatch.json?.risk_score >= 80, `risk_score=${rMatch.json?.risk_score} < 80`);
+    }
+
+    // Kiểm tra no_match: true -> không có similar_scenario
+    const rNoMatch = await req("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: variantText, no_match: true }),
+    });
+    assert(rNoMatch.status === 200, `analyze no_match ${formatResp(rNoMatch)}`);
+    assert(!rNoMatch.json?.similar_scenario, "no_match=true nhưng vẫn trả similar_scenario");
+
+    // Kiểm tra âm 1: hội thoại bình thường (ngân hàng nhắc không chia sẻ OTP) -> không có similar_scenario
+    const rNormalOtp = await req("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: "Thông báo từ ngân hàng: Quý khách tuyệt đối không chia sẻ mã OTP hoặc mật khẩu cho bất kỳ ai kể cả nhân viên ngân hàng. Nếu cần hỗ trợ, vui lòng gọi tổng đài chính thức in ở mặt sau thẻ.",
+      }),
+    });
+    assert(rNormalOtp.status === 200, `analyze normal OTP ${formatResp(rNormalOtp)}`);
+    assert(!rNormalOtp.json?.similar_scenario, `Thông báo OTP bình thường lại khớp similar_scenario: ${JSON.stringify(rNormalOtp.json?.similar_scenario)}`);
+
+    // Kiểm tra âm 2: hội thoại bình thường mượn từ khóa ("tài khoản", "chuyển tiền", "xác minh") -> không có similar_scenario
+    const rNormalBorrowed = await req("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: "Chào anh, em là nhân viên quầy giao dịch ngân hàng nơi anh mở tài khoản. Hôm qua anh có ra quầy yêu cầu xác minh lại chữ ký để nâng hạn mức chuyển tiền hàng tháng, nay hồ sơ đã duyệt xong rồi ạ. Chúc anh một ngày làm việc vui vẻ.",
+      }),
+    });
+    assert(rNormalBorrowed.status === 200, `analyze normal borrowed ${formatResp(rNormalBorrowed)}`);
+    assert(!rNormalBorrowed.json?.similar_scenario, `Hội thoại mượn từ lành mạnh lại khớp similar_scenario: ${JSON.stringify(rNormalBorrowed.json?.similar_scenario)}`);
+
+    if (runNum === 1 && !EXPECT_SCENARIO_MATCH_OFF) {
+      console.log(`\n[Sample analyze similar_scenario - ${tag}]:\n${JSON.stringify(rMatch.json, null, 2)}\n`);
+    }
+
+    return EXPECT_SCENARIO_MATCH_OFF
+      ? "SCENARIO_MATCH=off OK (no match)"
+      : `sim=${rMatch.json.similar_scenario.similarity}, risk=${rMatch.json.risk_score}, matches=${rMatch.json.similar_scenario.matches}`;
   });
 
   // 9. Kiểm tra Khối 2 & 3: giao dịch allow trừ tiền + guardian allow/409/403

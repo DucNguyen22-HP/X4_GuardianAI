@@ -26,6 +26,13 @@ export interface AnalyzeRequest {
   sample_id?: string;
   transaction_id?: string;
   no_cache?: boolean;
+  no_match?: boolean;
+}
+export interface SimilarScenarioMatch {
+  similarity: number;
+  scam_type: string;
+  matched_at: string;
+  matches: number;
 }
 export interface AnalyzeResponse {
   transcript: string;
@@ -37,6 +44,7 @@ export interface AnalyzeResponse {
   cached?: boolean;
   mock?: boolean;
   fallback?: boolean;
+  similar_scenario?: SimilarScenarioMatch;
 }
 
 export interface VerifyRequest { transaction_id: string; answer?: string; history?: { q: string; a: string }[] }
@@ -63,6 +71,25 @@ export interface DossierResponse {
   blacklisted: boolean;
   created_at: string;
   mock?: boolean;
+}
+
+export interface DossierListItem {
+  id: string;
+  transaction_id: string;
+  entities: DossierResponse["entities"];
+  scam_type: string;
+  risk_score?: number;
+  blacklisted: boolean;
+  summary?: string;
+  summary_source?: DossierResponse["summary_source"];
+  evidence: string[];
+  created_at: string;
+}
+
+export interface DossierListResponse {
+  items: DossierListItem[];
+  next_cursor: string | null;
+  has_more: boolean;
 }
 
 // ===== GIAO DỊCH, GIÁM HỘ & VÍ GIẢ LẬP =====

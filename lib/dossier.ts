@@ -2,10 +2,11 @@ import { waitUntil } from "@vercel/functions";
 import { chatJSON, isConfigured } from "@/lib/llm";
 import { addBlacklist, findBlacklist, sb } from "@/lib/store";
 import { AppError, getTransaction } from "@/lib/transactions";
-import type { DossierResponse, Transaction } from "@/lib/types";
+import type { DossierListItem, DossierListResponse, DossierResponse, Transaction } from "@/lib/types";
 
 const LLM_SUMMARY_TIMEOUT_MS = 6_000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
 type SummarySource = "template" | "ai";
 
@@ -208,22 +209,40 @@ async function addCommunityBlacklist(
   await Promise.all(tasks);
 }
 
+function sanitizeEntities(
+  raw: Record<string, unknown>,
+  tx?: Pick<Transaction, "amount" | "recipient_account" | "recipient_phone" | "recipient_name"> | null
+): DossierResponse["entities"] {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!key.startsWith("_")) {
+      cleaned[key] = val;
+    }
+  }
+  const phone =
+    (typeof cleaned.phone === "string" && cleaned.phone) || tx?.recipient_phone || undefined;
+  const name =
+    (typeof cleaned.name === "string" && cleaned.name) || tx?.recipient_name || undefined;
+
+  return {
+    account: (typeof cleaned.account === "string" && cleaned.account) || tx?.recipient_account || "",
+    ...(phone ? { phone } : {}),
+    ...(name ? { name } : {}),
+    amount: typeof cleaned.amount === "number" ? cleaned.amount : Number(tx?.amount ?? 0),
+  };
+}
+
 function mapDbDossier(
   row: DbDossierRow,
   tx: Pick<Transaction, "amount" | "recipient_account" | "recipient_phone" | "recipient_name" | "risk_score" | "final_risk"> | null,
   summaryOverride?: { summary: string; source: SummarySource }
 ): DossierResponse {
-  const rawEntities: StoredEntities =
+  const rawRecord: Record<string, unknown> =
     typeof row.entities === "object" && row.entities !== null
-      ? (row.entities as StoredEntities)
+      ? (row.entities as Record<string, unknown>)
       : {};
-
-  const entities = {
-    account: rawEntities.account || tx?.recipient_account || "",
-    ...(rawEntities.phone || tx?.recipient_phone ? { phone: rawEntities.phone || tx?.recipient_phone } : {}),
-    ...(rawEntities.name || tx?.recipient_name ? { name: rawEntities.name || tx?.recipient_name } : {}),
-    amount: typeof rawEntities.amount === "number" ? rawEntities.amount : Number(tx?.amount ?? 0),
-  };
+  const rawEntities = rawRecord as StoredEntities;
+  const entities = sanitizeEntities(rawRecord, tx);
 
   const evidence = Array.isArray(row.evidence)
     ? row.evidence.filter((x): x is string => typeof x === "string")
@@ -408,5 +427,207 @@ export async function getDossierByTransactionId(transactionId: string): Promise<
     return mapDbDossier(row as DbDossierRow, tx);
   }
 
-  return g.__dossierMem!.get(cleanId) ?? null;
+  const mem = g.__dossierMem!.get(cleanId);
+  if (!mem) return null;
+  return {
+    ...mem,
+    entities: sanitizeEntities(mem.entities as unknown as Record<string, unknown>),
+  };
+}
+
+type DossierCursor = {
+  created_at: string;
+  id: string;
+};
+
+type DbDossierTxJoin = {
+  user_id?: string | null;
+  recipient_account?: string | null;
+  recipient_phone?: string | null;
+  recipient_name?: string | null;
+  amount?: number | string | null;
+  risk_score?: number | null;
+  final_risk?: number | null;
+};
+
+type DbDossierWithTxRow = DbDossierRow & {
+  transactions?: DbDossierTxJoin | DbDossierTxJoin[] | null;
+};
+
+export function encodeDossierCursor(createdAt: string, id: string): string {
+  return Buffer.from(JSON.stringify({ created_at: createdAt, id }), "utf8").toString("base64url");
+}
+
+export function decodeDossierCursor(cursor: string): DossierCursor {
+  const trimmed = cursor.trim();
+  if (!trimmed || !/^[A-Za-z0-9_-]+$/.test(trimmed)) {
+    throw new AppError(400, "Tham số cursor không hợp lệ.");
+  }
+
+  let parsed: unknown;
+  try {
+    const jsonText = Buffer.from(trimmed, "base64url").toString("utf8");
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new AppError(400, "Tham số cursor không thể giải mã.");
+  }
+
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new AppError(400, "Tham số cursor không đúng định dạng.");
+  }
+
+  const { created_at, id } = parsed as Record<string, unknown>;
+  if (
+    typeof created_at !== "string" ||
+    !ISO_TS_RE.test(created_at) ||
+    Number.isNaN(Date.parse(created_at)) ||
+    typeof id !== "string" ||
+    !UUID_RE.test(id)
+  ) {
+    throw new AppError(400, "Tham số cursor chứa giá trị không hợp lệ.");
+  }
+
+  return { created_at, id };
+}
+
+function toDossierListItem(mapped: DossierResponse): DossierListItem {
+  return {
+    id: mapped.id || "",
+    transaction_id: mapped.transaction_id || "",
+    entities: sanitizeEntities(mapped.entities as unknown as Record<string, unknown>),
+    scam_type: mapped.scam_type,
+    ...(typeof mapped.risk_score === "number" ? { risk_score: mapped.risk_score } : {}),
+    blacklisted: true,
+    ...(mapped.summary ? { summary: mapped.summary } : {}),
+    ...(mapped.summary_source ? { summary_source: mapped.summary_source } : {}),
+    evidence: mapped.evidence,
+    created_at: mapped.created_at,
+  };
+}
+
+export async function listDossiers(params: {
+  guardianId?: string;
+  userId?: string;
+  limit?: number;
+  cursor?: string;
+}): Promise<DossierListResponse> {
+  const guardianId = params.guardianId?.trim() || "";
+  const userId = params.userId?.trim() || "";
+  const limit = Math.min(Math.max(params.limit ?? 20, 1), 50);
+  const parsedCursor = params.cursor ? decodeDossierCursor(params.cursor) : null;
+
+  if (sb) {
+    let targetUserIds: string[] = [];
+
+    if (guardianId) {
+      const { data: links, error: linkErr } = await sb
+        .from("guardian_links")
+        .select("protected_user")
+        .eq("guardian_user", guardianId);
+
+      if (linkErr) {
+        console.error("[dossier.listDossiers] guardian_links error:", linkErr);
+        throw new AppError(502, "Không thể truy vấn dữ liệu giám hộ từ cơ sở dữ liệu.");
+      }
+
+      targetUserIds = (links ?? [])
+        .map((r: { protected_user: string }) => r.protected_user)
+        .filter((u): u is string => Boolean(u));
+
+      if (targetUserIds.length === 0) {
+        return { items: [], next_cursor: null, has_more: false };
+      }
+    } else if (userId) {
+      targetUserIds = [userId];
+    }
+
+    let query = sb
+      .from("dossiers")
+      .select(
+        "id, transaction_id, scam_type, entities, evidence, created_at, transactions!inner(user_id, recipient_account, recipient_phone, recipient_name, amount, risk_score, final_risk)"
+      )
+      .in("transactions.user_id", targetUserIds)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(limit + 1);
+
+    if (parsedCursor) {
+      query = query.or(
+        `created_at.lt.${parsedCursor.created_at},and(created_at.eq.${parsedCursor.created_at},id.lt.${parsedCursor.id})`
+      );
+    }
+
+    const { data: rows, error: dosErr } = await query;
+    if (dosErr) {
+      console.error("[dossier.listDossiers] dossiers query error:", dosErr);
+      throw new AppError(502, "Không thể truy vấn danh sách hồ sơ từ cơ sở dữ liệu.");
+    }
+
+    const allRows = (rows ?? []) as DbDossierWithTxRow[];
+    const hasMore = allRows.length > limit;
+    const pageRows = hasMore ? allRows.slice(0, limit) : allRows;
+
+    const items = pageRows.map((row) => {
+      const txJoin = Array.isArray(row.transactions) ? row.transactions[0] : row.transactions;
+      const mapped = mapDbDossier(
+        row,
+        txJoin
+          ? {
+              amount: Number(txJoin.amount ?? 0),
+              recipient_account: txJoin.recipient_account ?? "",
+              ...(txJoin.recipient_phone ? { recipient_phone: txJoin.recipient_phone } : {}),
+              ...(txJoin.recipient_name ? { recipient_name: txJoin.recipient_name } : {}),
+              ...(typeof txJoin.risk_score === "number" ? { risk_score: txJoin.risk_score } : {}),
+              ...(typeof txJoin.final_risk === "number" ? { final_risk: txJoin.final_risk } : {}),
+            }
+          : null
+      );
+      return toDossierListItem(mapped);
+    });
+
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore && lastRow ? encodeDossierCursor(lastRow.created_at, lastRow.id) : null;
+
+    return { items, next_cursor: nextCursor, has_more: hasMore };
+  }
+
+  // Fallback bộ nhớ tạm khi không có Supabase
+  const targetUserIds = guardianId
+    ? guardianId === "guardian_a"
+      ? ["user_a"]
+      : []
+    : userId
+      ? [userId]
+      : [];
+
+  if (targetUserIds.length === 0) {
+    return { items: [], next_cursor: null, has_more: false };
+  }
+
+  const matched: DossierResponse[] = [];
+  for (const d of g.__dossierMem!.values()) {
+    if (!d.transaction_id) continue;
+    const tx = await getTransaction(d.transaction_id).catch(() => null);
+    if (tx && targetUserIds.includes(tx.user_id)) {
+      matched.push(d);
+    }
+  }
+
+  matched.sort((a, b) => b.created_at.localeCompare(a.created_at) || (b.id || "").localeCompare(a.id || ""));
+
+  const filtered = parsedCursor
+    ? matched.filter(
+        (d) =>
+          d.created_at < parsedCursor.created_at ||
+          (d.created_at === parsedCursor.created_at && (d.id || "") < parsedCursor.id)
+      )
+    : matched;
+
+  const hasMore = filtered.length > limit;
+  const page = hasMore ? filtered.slice(0, limit) : filtered;
+  const items = page.map(toDossierListItem);
+  const last = items[items.length - 1];
+  const nextCursor = hasMore && last ? encodeDossierCursor(last.created_at, last.id) : null;
+
+  return { items, next_cursor: nextCursor, has_more: hasMore };
 }
