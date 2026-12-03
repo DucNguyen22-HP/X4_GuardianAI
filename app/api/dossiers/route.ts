@@ -37,7 +37,12 @@ export async function GET(req: Request) {
     const userId = identity.identity_kind === "user" ? identity.legacy_id : undefined;
     const { db } = await requireAuthenticatedUser();
     const linkResult = guardianId
-      ? await db.from("guardian_links").select("protected_auth_user_id").eq("guardian_auth_user_id", user.id)
+      ? await db
+          .from("guardian_links")
+          .select("protected_auth_user_id")
+          .eq("guardian_auth_user_id", user.id)
+          .eq("status", "active")
+          .eq("can_view_dossiers", true)
       : null;
     if (linkResult?.error) throw new AuthorizationError(500, "Unable to resolve Guardian relationships.");
     const result = await listDossiers({

@@ -22,12 +22,7 @@ export async function POST(
     return NextResponse.json({ error: "Dữ liệu gửi lên không phải JSON hợp lệ." }, { status: 400 });
   }
 
-  const guardianId = typeof body.guardian_id === "string" ? body.guardian_id.trim() : "";
   const decision = body.decision;
-
-  if (!guardianId) {
-    return NextResponse.json({ error: "Thiếu guardian_id." }, { status: 400 });
-  }
 
   if (decision !== "block" && decision !== "allow") {
     return NextResponse.json(
@@ -39,14 +34,14 @@ export async function POST(
   try {
     const { user, db } = await requireAuthenticatedUser();
     const identity = await resolveLegacyIdentity(user.id);
-    if (!identity) throw new AuthorizationError(403, "Guardian identity is not linked.");
+    const guardianId = identity?.legacy_id || user.id;
     const { data: tx, error: txError } = await db.from("transactions").select("auth_user_id").eq("id", id).maybeSingle();
     if (txError) throw new AuthorizationError(500, "Unable to check transaction authorization.");
     if (!tx) throw new AuthorizationError(404, "Transaction not found.");
     const { data: link, error: linkError } = await db.from("guardian_links").select("can_block, can_allow").eq("protected_auth_user_id", tx.auth_user_id).eq("guardian_auth_user_id", user.id).eq("status", "active").maybeSingle();
     if (linkError) throw new AuthorizationError(500, "Unable to check Guardian permission.");
     if (!link || (decision === "block" && link.can_block === false) || (decision === "allow" && link.can_allow === false)) throw new AuthorizationError(403, "Guardian permission is not granted.");
-    const result = await decideTransaction(id, identity.legacy_id, decision, user.id);
+    const result = await decideTransaction(id, guardianId, decision, user.id);
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof AuthorizationError) return NextResponse.json({ error: err.message }, { status: err.status });

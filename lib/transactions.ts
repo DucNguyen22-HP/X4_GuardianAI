@@ -546,13 +546,20 @@ export async function decideTransaction(
 
     const tx = mapDbTransaction(txRow as DbTxRow);
 
-    // Kiểm tra quyền giám hộ
-    const { data: linkRow, error: linkErr } = await sb
-      .from("guardian_links")
-      .select("guardian_user")
-      .eq("protected_user", tx.user_id)
-      .eq("guardian_user", cleanGuardianId)
-      .maybeSingle();
+    // Kiểm tra quyền giám hộ (ưu tiên auth UUID khi có phiên đăng nhập)
+    const txAuthUserId = (txRow as DbTxRow & { auth_user_id?: string | null }).auth_user_id;
+    let linkQuery = sb.from("guardian_links").select("id, guardian_user, guardian_auth_user_id");
+    if (guardianAuthUserId && txAuthUserId) {
+      linkQuery = linkQuery
+        .eq("protected_auth_user_id", txAuthUserId)
+        .eq("guardian_auth_user_id", guardianAuthUserId)
+        .eq("status", "active");
+    } else {
+      linkQuery = linkQuery
+        .eq("protected_user", tx.user_id)
+        .eq("guardian_user", cleanGuardianId);
+    }
+    const { data: linkRow, error: linkErr } = await linkQuery.maybeSingle();
 
     if (linkErr) {
       throw new AppError(500, `Không thể kiểm tra quyền giám hộ: ${linkErr.message}`);
