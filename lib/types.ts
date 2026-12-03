@@ -65,6 +65,25 @@ export interface DossierResponse {
   mock?: boolean;
 }
 
+export interface DossierListItem {
+  id: string;
+  transaction_id: string;
+  entities: DossierResponse["entities"];
+  scam_type: string;
+  risk_score?: number;
+  blacklisted: boolean;
+  summary?: string;
+  summary_source?: DossierResponse["summary_source"];
+  evidence: string[];
+  created_at: string;
+}
+
+export interface DossierListResponse {
+  items: DossierListItem[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
 // ===== GIAO DỊCH, GIÁM HỘ & VÍ GIẢ LẬP =====
 export type TxStatus = "pending" | "blocked" | "completed"; // pending: đang giữ chờ Giám hộ; blocked: bị chặn; completed: đã chuyển (ví giả lập)
 
